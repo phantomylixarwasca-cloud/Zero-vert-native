@@ -1,0 +1,10 @@
+/game/
+/tools/
+/output/
+/project/build/
+/project/game.droid
+/project/signing/
+/project/build-report.json
+*.apk
+*.zip
+__pycache__/

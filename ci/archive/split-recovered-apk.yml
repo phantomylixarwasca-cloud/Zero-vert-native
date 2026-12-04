@@ -1,0 +1,76 @@
+name: Split recovered APK artifact
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/split-recovered-apk.yml'
+permissions:
+  actions: read
+  contents: read
+jobs:
+  split:
+    if: ${{ github.event.repository.private == true }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ZERO-Sievert-recovered-baseline
+          run-id: '45485733832'
+          github-token: ${{ github.token }}
+          path: original
+      - name: Create six verified raw APK parts
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          p=next(Path('original').glob('*.apk'))
+          chunk=(p.stat().st_size+5)//6
+          assert chunk<100000000
+          root=Path('parts');root.mkdir()
+          h=hashlib.sha256()
+          with p.open('rb') as f:
+              for i in range(1,7):
+                  data=f.read(chunk)
+                  assert data
+                  h.update(data)
+                  (root/f'ZERO-Sievert.apk.{i:03d}').write_bytes(data)
+              assert not f.read(1)
+          with p.open('rb') as f:assert h.hexdigest()==hashlib.file_digest(f,'sha256').hexdigest()
+          (root/'SHA256.txt').write_text(h.hexdigest()+'  ZERO-Sievert.apk\n')
+          print('Verified APK SHA256:',h.hexdigest())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ZERO-part-001
+          path: parts/ZERO-Sievert.apk.001
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ZERO-part-002
+          path: parts/ZERO-Sievert.apk.002
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ZERO-part-003
+          path: parts/ZERO-Sievert.apk.003
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ZERO-part-004
+          path: parts/ZERO-Sievert.apk.004
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ZERO-part-005
+          path: parts/ZERO-Sievert.apk.005
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ZERO-part-006
+          path: parts/ZERO-Sievert.apk.006
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ZERO-checksum
+          path: parts/SHA256.txt

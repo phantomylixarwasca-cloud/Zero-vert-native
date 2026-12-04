@@ -1,0 +1,53 @@
+name: Build standalone ANGLE ARM64 Vulkan libraries
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/build-angle-arm64.yml']
+permissions:
+  contents: read
+jobs:
+  angle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Fetch public upstream ANGLE and Android dependencies
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$RUNNER_TEMP/depot_tools"
+          export PATH="$RUNNER_TEMP/depot_tools:$PATH"
+          echo "$RUNNER_TEMP/depot_tools" >> "$GITHUB_PATH"
+          mkdir "$RUNNER_TEMP/angle-work"
+          cd "$RUNNER_TEMP/angle-work"
+          fetch --nohooks angle
+          test -f .gclient
+          printf '\ntarget_os = ["android"]\n' >> .gclient
+          gclient sync
+          echo "ANGLE_ROOT=$(dirname "$(find "$PWD" -maxdepth 3 -path '*/doc/DevSetupAndroid.md' -print -quit)")/.." >> "$GITHUB_ENV"
+      - name: Compile upstream Vulkan-backed GLES driver
+        run: |
+          set -euo pipefail
+          cd "$ANGLE_ROOT"
+          git rev-parse HEAD
+          gn gen out/Android --args='target_os="android" target_cpu="arm64" arm_control_flow_integrity="none" is_component_build=false is_debug=false angle_enable_vulkan=true use_remoteexec=false'
+          autoninja -C out/Android -j 2 angle_apks
+          mkdir -p "$RUNNER_TEMP/angle-output"
+          cp out/Android/apks/AngleLibraries.apk "$RUNNER_TEMP/angle-output/"
+          git rev-parse HEAD > "$RUNNER_TEMP/angle-output/upstream-revision.txt"
+          cp LICENSE "$RUNNER_TEMP/angle-output/LICENSE"
+          python3 - <<'PY'
+          import zipfile,os,pathlib
+          p=pathlib.Path(os.environ['RUNNER_TEMP'])/'angle-output'
+          with zipfile.ZipFile(p/'AngleLibraries.apk') as z:
+              names=[n for n in z.namelist() if n.startswith('lib/arm64-v8a/') and n.endswith('.so')]
+              assert any('EGL' in n for n in names),names
+              assert any('GLES' in n for n in names),names
+              (p/'libraries.txt').write_text('\n'.join(names)+'\n')
+              print('\n'.join(names))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: upstream-angle-arm64-vulkan-driver
+          path: ${{ runner.temp }}/angle-output/
+          if-no-files-found: error
+          retention-days: 7
