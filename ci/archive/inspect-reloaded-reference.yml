@@ -1,0 +1,36 @@
+name: Inspect Reloaded FPS and input implementation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-reloaded-reference.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    if: ${{ github.event.repository.private == true }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read reference archive without executing its code
+        shell: bash
+        run: |
+          set -euo pipefail
+          seven="$(command -v 7z || command -v 7zz)"
+          "$seven" t Reloaded-OpenGMK-1.0.0.7z.001
+          "$seven" x Reloaded-OpenGMK-1.0.0.7z.001 -oreloaded-input -y
+          python3 - <<'PY'
+          import pathlib,zipfile,re
+          archives=list(pathlib.Path('reloaded-input').rglob('*.zip'))
+          assert archives
+          with zipfile.ZipFile(archives[0]) as z:
+              for n in z.namelist():
+                  if not n.endswith(('.kt','.java','.rs','.c','.cpp','.h','.py','.toml','.glsl','.vert','.frag','.wgsl','.gml')) or re.search(r'/(build|\.gradle|generated|target|vendor)/',n): continue
+                  if z.getinfo(n).file_size>2000000: continue
+                  lines=z.read(n).decode('utf-8',errors='replace').splitlines()
+                  hits=[i for i,l in enumerate(lines) if re.search(r'fpsMode|room_speed|game_set_speed|frame.?limit|frame.?rate|swap.?interval|vsync|target_fps|fps_override|keyboard_check|mouse_capture|pointer.?capture|KEYBOARD|GL_RGBA|GL_RGB565|eglChooseConfig',l,re.I)]
+                  if hits:
+                      print('===== SOURCE '+n+' =====')
+                      chosen=set(j for i in hits for j in range(max(0,i-6),min(len(lines),i+9)))
+                      for j in sorted(chosen)[:240]: print(str(j+1)+': '+lines[j])
+          PY
