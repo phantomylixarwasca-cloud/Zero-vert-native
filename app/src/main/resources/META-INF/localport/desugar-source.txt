@@ -1,0 +1,5 @@
+com.android.tools:desugar_jdk_libs:2.1.5
+GNU GPL v2 with the Classpath Exception where identified in the corresponding class sources; additional notices accompany this notice.
+Original release source and build scripts: https://github.com/google/desugar_jdk_libs/tree/73170c345e6a762fc6a1f0301bb15218850023ef
+Complete corresponding source archive: https://github.com/google/desugar_jdk_libs/archive/73170c345e6a762fc6a1f0301bb15218850023ef.zip
+This build uses Android Gradle Plugin 8.13.2 to perform standard D8 bytecode desugaring.
