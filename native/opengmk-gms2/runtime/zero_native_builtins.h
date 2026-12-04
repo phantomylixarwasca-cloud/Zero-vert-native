@@ -16,6 +16,15 @@ static inline int z_math_result(ZContext *c,double x,ZValue *out){
     if(!isfinite(x))return z_fail(c,Z_ERR_VALUE);
     *out=(ZValue){.tag=Z_REAL,.v.d=x};return 1;
 }
+static inline int z_builtin_date_current_datetime(ZContext *c,const ZValue *args,size_t n,ZValue *out){
+    (void)args;
+    if(n)return z_fail(c,Z_ERR_CALL);
+    struct timespec now;
+    if(timespec_get(&now,TIME_UTC)!=TIME_UTC)return z_fail(c,Z_ERR_VALUE);
+    double seconds=(double)now.tv_sec+(double)now.tv_nsec/1e9;
+    *out=(ZValue){.tag=Z_REAL,.v.d=25569.0+seconds/86400.0};
+    return 1;
+}
 static inline int z_builtin_date_datetime_string(ZContext *c,const ZValue *args,size_t n,ZValue *out){
     if(n!=1||!args)return z_fail(c,Z_ERR_CALL);
     double days;
@@ -420,7 +429,8 @@ static inline int z_builtin_variable_global_exists(ZContext *c,const ZValue *a,s
  * Construction does not imply that the target function is executable yet. */
 /* The compiler passes this token to method() when declaring a constructor. */
 static inline int z_builtin_new_object(ZContext *c,const ZValue *args,size_t n,ZValue *out){
-    if(n<1||n>64||!args)return z_fail(c,Z_ERR_CALL);
+    if(n==0)return z_struct_new(c,out);
+    if(n>64||!args)return z_fail(c,Z_ERR_CALL);
     uint32_t fn;
     if(args[0].tag==Z_FUNCTION)fn=args[0].v.str;
     else if(args[0].tag==Z_METHOD&&!args[0].v.method.receiver)fn=args[0].v.method.function;

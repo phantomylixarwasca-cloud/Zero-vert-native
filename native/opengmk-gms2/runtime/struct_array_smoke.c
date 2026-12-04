@@ -46,5 +46,8 @@ int main(void){
     if(!z_builtin_new_object(&c,constructor_args,3,&made)||made.tag!=Z_STRUCT)return 80;
     if(!z_receiver_load(&c,4,made,&out)||out.v.i!=7)return 81;
     if(!z_receiver_load(&c,5,made,&out)||out.v.i!=9||c.struct_self.tag!=Z_UNDEFINED)return 82;
-    puts("ARM64 native struct and mutable array builtins: 21/21 passed");return 0;
+    ZValue empty;
+    if(!z_builtin_new_object(&c,NULL,0,&empty)||empty.tag!=Z_STRUCT||empty.v.str==made.v.str)return 83;
+    if(z_struct_get(&c,empty)->used||z_struct_get(&c,empty)->has_constructor)return 84;
+    puts("Native struct and mutable array builtins: 23/23 passed");return 0;
 }

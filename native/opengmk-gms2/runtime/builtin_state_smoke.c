@@ -101,5 +101,10 @@ int main(void){
         ZValue flag=z_bool(i);
         if(!z_builtin_string(&c,&flag,1,&v)||!z_string_view(&c,v,&bytes,&length)||length!=1||bytes[0]!='0'+i)return 56+i;
     }
-    puts("Native startup helpers: 57/57 passed");return 0;
+    time_t before=time(NULL);
+    if(!z_builtin_date_current_datetime(&c,NULL,0,&v)||v.tag!=Z_REAL)return 58;
+    double seconds=(v.v.d-25569.0)*86400.0;
+    if(seconds<(double)before-0.001||seconds>(double)time(NULL)+1.001)return 59;
+    if(z_builtin_date_current_datetime(&c,&a,1,&v))return 60;
+    puts("Native startup helpers: 60/60 passed");return 0;
 }
