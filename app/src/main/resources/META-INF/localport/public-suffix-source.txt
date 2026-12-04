@@ -1,0 +1,1 @@
+Public Suffix List contributors. This unmodified binary list is distributed as part of OkHttp for Android. The list is available under the Mozilla Public License 2.0. Sources: https://github.com/publicsuffix/list and the exact OkHttp Android source release identified in components.tsv, https://github.com/square/okhttp.

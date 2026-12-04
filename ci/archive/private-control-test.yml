@@ -1,0 +1,54 @@
+name: Private original control menu test
+on:
+  push:
+    branches: [qa/localport-game-host]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the same approved private build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /tmp/test-apks
+          python - <<'PY'
+          import subprocess,zipfile,hashlib,json,time,pathlib
+          ref="refs/heads/builds/localport-45896074567-1"
+          for attempt in range(50):
+              if subprocess.run(['git','fetch','--depth=1','origin',ref],capture_output=True).returncode==0:break
+              if subprocess.run(['gh','run','download','45896074567','-n','LocalPort','-D','/tmp/test-apks'],capture_output=True).returncode==0:break
+              time.sleep(6)
+          if not pathlib.Path('/tmp/test-apks/LocalPort.apk').is_file():
+              read=lambda filename:subprocess.check_output(['git','show','FETCH_HEAD:'+filename])
+              manifest=json.loads(read('manifest.json'))
+              data=b''.join(read(x['path']) for x in manifest['parts'])
+              assert hashlib.sha256(data).hexdigest()==manifest['zip_sha256']
+              import io
+              with zipfile.ZipFile(io.BytesIO(data)) as z:
+                  apk=z.read('LocalPort.apk');assert hashlib.sha256(apk).hexdigest()==manifest['apk_sha256']
+                  pathlib.Path('/tmp/test-apks/LocalPort.apk').write_bytes(apk)
+          PY
+      - name: Open earlier private input on the temporary runner
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 45773815822
+          name: ZERO-Sievert-Rendimiento
+          path: /tmp/test-engine
+      - name: Enable emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          profile: pixel_2
+          script: python tools/test_private_menu.py /tmp/test-apks/LocalPort.apk /tmp/test-engine/*.apk

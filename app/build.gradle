@@ -1,0 +1,59 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+android {
+    namespace 'app.localport.loader'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'app.localport.loader'
+        minSdk 30
+        targetSdk 36
+        versionCode 1
+        versionName '1.0-preview'
+        ndk { abiFilters 'arm64-v8a', 'x86_64' }
+        testInstrumentationRunner 'android.test.InstrumentationTestRunner'
+    }
+    buildTypes { release { minifyEnabled false } }
+    compileOptions {
+        coreLibraryDesugaringEnabled true
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+    packaging {
+        resources {
+            excludes += ['META-INF/INDEX.LIST','META-INF/DEPENDENCIES','META-INF/versions/9/module-info.class']
+            merges += ['META-INF/LICENSE*','META-INF/NOTICE*','META-INF/*.kotlin_module','META-INF/services/**']
+        }
+    }
+}
+dependencies {
+    compileOnly project(':stubs')
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
+    implementation 'in.dragonbra:javasteam:1.8.0'
+    implementation 'in.dragonbra:javasteam-depotdownloader:1.8.0'
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.82'
+    implementation 'org.tukaani:xz:1.11'
+    implementation 'com.github.luben:zstd-jni:1.5.7-6@aar'
+    implementation 'com.google.zxing:core:3.5.3'
+}
+
+// Keep a versioned attribution inventory with the exact runtime graph in each APK.
+def inventoryDir = layout.buildDirectory.dir('generated/attribution')
+android.sourceSets.main.resources.srcDir(inventoryDir)
+def inventory = tasks.register('runtimeAttributions') {
+    def runtime = configurations.named('debugRuntimeClasspath')
+    inputs.files(runtime)
+    outputs.dir(inventoryDir)
+    doLast {
+        def files = runtime.get().resolvedConfiguration.resolvedArtifacts.findAll { it.moduleVersion.id.group != 'LocalPort' }
+        def list = new File(temporaryDir, 'components.tsv')
+        list.parentFile.mkdirs()
+        list.text = files.collect { a -> [a.moduleVersion.id.group, a.name, a.moduleVersion.id.version, a.file.absolutePath].join('\t') }.unique().sort().join('\n')+'\n'
+        exec {
+            commandLine(System.getProperty('os.name').toLowerCase().contains('windows') ? 'python' : 'python3', rootProject.file('tools/attributions.py'), list, inventoryDir.get().asFile, gradle.gradleUserHomeDir)
+        }
+    }
+}
+tasks.configureEach { if (name in ['processDebugJavaRes','processReleaseJavaRes','mergeDebugJavaResource','mergeReleaseJavaResource']) dependsOn inventory }
