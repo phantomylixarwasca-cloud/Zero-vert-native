@@ -5,6 +5,7 @@ use std::{collections::{BTreeMap,BTreeSet},io::{self,Read,Seek,SeekFrom}};
 impl Builtin{pub fn accepts(self,n:usize)->bool{n>=self.min&&n<=self.max}}
 fn binding(name:&[u8])->Option<Builtin>{
     let (c_name,min,max)=match name{
+        b"file_text_open_append"=>("z_builtin_file_text_open_append",1,1),
         b"file_text_open_write"=>("z_builtin_file_text_open_write",1,1),
         b"file_text_close"=>("z_builtin_file_text_close",1,1),
         b"file_text_write_string"=>("z_builtin_file_text_write_string",2,2),

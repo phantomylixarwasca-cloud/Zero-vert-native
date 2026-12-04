@@ -9,7 +9,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
-static inline FILE *z_open_save_text(const char *root,const char *path,size_t length){
+static inline FILE *z_open_save_text_mode(const char *root,const char *path,size_t length,int append){
     if(!root||!path||!length||memchr(path,0,length))return NULL;
     size_t prefix=strlen(root);
     if(!prefix||root[0]!='/'||root[prefix-1]!='/')return NULL;
@@ -29,10 +29,10 @@ static inline FILE *z_open_save_text(const char *root,const char *path,size_t le
         if(!strcmp(part,".."))break;
         if(!slash){
             if(!*part||!strcmp(part,"."))break;
-            int fd=openat(dir,part,O_WRONLY|O_CREAT|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC,0600);
+            int fd=openat(dir,part,O_WRONLY|O_CREAT|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC|(append?O_APPEND:0),0600);
             if(fd>=0){
                 struct stat st;
-                if(!fstat(fd,&st)&&S_ISREG(st.st_mode)&&!ftruncate(fd,0))result=fdopen(fd,"w");
+                if(!fstat(fd,&st)&&S_ISREG(st.st_mode)&&(append||!ftruncate(fd,0)))result=fdopen(fd,append?"a":"w");
                 if(!result)close(fd);
             }
             break;
@@ -45,5 +45,11 @@ static inline FILE *z_open_save_text(const char *root,const char *path,size_t le
     }
     if(dir>=0)close(dir);
     free(copy);return result;
+}
+static inline FILE *z_open_save_text(const char *root,const char *path,size_t length){
+    return z_open_save_text_mode(root,path,length,0);
+}
+static inline FILE *z_append_save_text(const char *root,const char *path,size_t length){
+    return z_open_save_text_mode(root,path,length,1);
 }
 #endif

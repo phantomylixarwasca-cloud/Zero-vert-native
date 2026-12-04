@@ -49,9 +49,10 @@ typedef int (*ZLiteralLookup)(void *,uint32_t,const char **,size_t *);
 /* Read-only snapshot, keyed by receiver identity. No fabricated defaults. */
 typedef struct {uint32_t id,object;double x,y;int32_t sprite;double image_index,image_speed,scale_x,scale_y,angle;unsigned visible,has_visual;} ZBuiltinInstance;
 typedef struct {uint32_t id,width,height,speed;} ZBuiltinRoom;
+typedef FILE *(*ZTextOpen)(const char *root,const char *path,size_t length);
 typedef struct {
     FILE *handles[32];
-    FILE *(*open_write)(const char *root,const char *path,size_t length);
+    ZTextOpen open_write,open_append;
 } ZTextFiles;
 struct ZEventRuntime;
 typedef struct ZContext ZContext;

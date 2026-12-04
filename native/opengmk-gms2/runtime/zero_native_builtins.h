@@ -32,18 +32,26 @@ static inline int z_builtin_date_datetime_string(ZContext *c,const ZValue *args,
     if(!length)return z_fail(c,Z_ERR_VALUE);
     return z_string_intern(c,text,length,out);
 }
-static inline int z_builtin_file_text_open_write(ZContext *c,const ZValue *a,size_t n,ZValue *out){
+static inline int z_text_open(ZContext *c,const ZValue *a,size_t n,ZValue *out,int append){
     if(n!=1||!a)return z_fail(c,Z_ERR_CALL);
-    if(!c->text_files||!c->text_files->open_write||!c->save_directory)return z_fail(c,Z_ERR_SCOPE);
+    if(!c->text_files||!c->save_directory)return z_fail(c,Z_ERR_SCOPE);
+    ZTextOpen open_file=append?c->text_files->open_append:c->text_files->open_write;
+    if(!open_file)return z_fail(c,Z_ERR_SCOPE);
     const char *path;size_t len;
     if(!z_string_view(c,a[0],&path,&len))return 0;
     *out=z_i32(-1);
     for(size_t i=0;i<32;i++)if(!c->text_files->handles[i]){
-        FILE *f=c->text_files->open_write(c->save_directory,path,len);
+        FILE *f=open_file(c->save_directory,path,len);
         if(f){c->text_files->handles[i]=f;*out=z_i32((int32_t)i+1);}
         break;
     }
     return 1;
+}
+static inline int z_builtin_file_text_open_write(ZContext *c,const ZValue *a,size_t n,ZValue *out){
+    return z_text_open(c,a,n,out,0);
+}
+static inline int z_builtin_file_text_open_append(ZContext *c,const ZValue *a,size_t n,ZValue *out){
+    return z_text_open(c,a,n,out,1);
 }
 static inline FILE **z_text_slot(ZContext *c,ZValue handle){
     double id;
@@ -197,6 +205,7 @@ Z_TYPE_PRED(is_int64,Z_I64)
 static inline int z_builtin_string(ZContext *c,const ZValue *a,size_t n,ZValue *out){
     if(n!=1||!a)return z_fail(c,Z_ERR_CALL);
     if(a[0].tag==Z_STRING){*out=a[0];return 1;}
+    if(a[0].tag==Z_BOOL)return z_string_intern(c,a[0].v.i?"1":"0",1,out);
     char temp[Z_STRING_BYTES];int len;
     if(a[0].tag==Z_I32)len=snprintf(temp,sizeof temp,"%" PRId32,a[0].v.i);
     else if(a[0].tag==Z_I64)len=snprintf(temp,sizeof temp,"%" PRId64,a[0].v.l);

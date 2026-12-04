@@ -97,5 +97,9 @@ int main(void){
         if(!z_builtin_parameter_string(&c,&index,1,&v)||!z_string_view(&c,v,&bytes,&length)||strcmp(bytes,expected_arg))return 52+i;
     }
     c.launch_argc=1;if(!z_builtin_parameter_count(&c,NULL,0,&v)||v.v.i)return 55;
-    puts("Native startup helpers: 55/55 passed");return 0;
+    for(int i=0;i<=1;i++){
+        ZValue flag=z_bool(i);
+        if(!z_builtin_string(&c,&flag,1,&v)||!z_string_view(&c,v,&bytes,&length)||length!=1||bytes[0]!='0'+i)return 56+i;
+    }
+    puts("Native startup helpers: 57/57 passed");return 0;
 }
