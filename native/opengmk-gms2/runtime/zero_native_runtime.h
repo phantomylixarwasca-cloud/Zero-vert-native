@@ -10,7 +10,7 @@
 #include <string.h>
 #include <limits.h>
 #include <math.h>
-typedef enum { Z_UNDEFINED=0,Z_I32,Z_I64,Z_REAL,Z_BOOL,Z_STRING,Z_FUNCTION,Z_RECEIVER,Z_METHOD,Z_ASSET,Z_ARRAY,Z_STRUCT,Z_CONSTRUCTOR_SCOPE } ZTag;
+typedef enum { Z_UNDEFINED=0,Z_I32,Z_I64,Z_REAL,Z_BOOL,Z_STRING,Z_FUNCTION,Z_RECEIVER,Z_METHOD,Z_ASSET,Z_ARRAY,Z_STRUCT,Z_CONSTRUCTOR_SCOPE,Z_STRUCT_METHOD } ZTag;
 typedef struct { ZTag tag; union { int32_t i; int64_t l; double d; uint32_t str; struct {uint32_t function,receiver;} method; } v; } ZValue;
 enum { Z_WITH_DEPTH_CAP=16, Z_WITH_INSTANCE_CAP=512 };
 typedef struct {
@@ -293,7 +293,17 @@ static inline int z_with_exit(ZContext *c){
 }
 /* Invoke only registered, live receiver identities. Caller context stays intact.
  * No bytecode dispatch; unresolved functions and expired identities fail. */
+static inline ZStruct *z_struct_get(ZContext *,ZValue);
 static inline int z_invoke_method(ZContext *c,ZValue method,const ZValue *stack,size_t n,ZValue *out){
+    if(method.tag==Z_STRUCT_METHOD){
+        ZValue target={.tag=Z_STRUCT,.v.str=method.v.method.receiver};
+        if(!z_struct_get(c,target))return z_fail(c,Z_ERR_SCOPE);
+        ZContext bound=*c;
+        bound.struct_other=c->struct_self;bound.struct_self=target;
+        bound.other=c->self;bound.other_count=c->self_count;bound.other_id=c->self_id;
+        bound.self=NULL;bound.self_count=0;bound.self_id=0;
+        return z_call(&bound,method.v.method.function,stack,n,out);
+    }
     if(method.tag!=Z_METHOD)return z_fail(c,Z_ERR_VALUE);
     const ZReceiver *r=z_find_receiver(c,method.v.method.receiver);
     if(!r)return z_fail(c,Z_ERR_SCOPE);
@@ -463,6 +473,12 @@ static inline int z_bind_array_receiver(ZContext *c,ZValue receiver,ZContext *bo
  * known callable are accepted. Bound methods must agree with the supplied
  * receiver; global/struct receivers and unknown callables remain unsupported. */
 static inline int z_call_dynamic(ZContext *c,ZValue receiver,ZValue callable,const ZValue *stack,size_t n,ZValue *out){
+    if(callable.tag==Z_STRUCT_METHOD){
+        if(receiver.tag==Z_I32&&receiver.v.i==-1)receiver=c->struct_self;
+        if(receiver.tag==Z_I32&&receiver.v.i==-2)receiver=c->struct_other;
+        if(receiver.tag!=Z_STRUCT||receiver.v.str!=callable.v.method.receiver)return z_fail(c,Z_ERR_SCOPE);
+        return z_invoke_method(c,callable,stack,n,out);
+    }
     ZContext bound;
     if(!z_bind_array_receiver(c,receiver,&bound))return 0;
     if(callable.tag==Z_METHOD){
@@ -521,7 +537,7 @@ static inline int z_neg(ZValue a,ZValue *out){
     return 0;
 }
 static inline int z_not(ZValue a,ZValue *out){
-    if(a.tag!=Z_BOOL)return 0;
+    if(a.tag!=Z_BOOL&&(a.tag!=Z_I32||(a.v.i!=0&&a.v.i!=1)))return 0;
     *out=z_bool(!a.v.i);
     return 1;
 }

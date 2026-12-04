@@ -23,6 +23,8 @@ jobs:
           "$RUNNER_TEMP/struct-test"
           cc -std=c11 -Wall -Wextra -Werror builtin_state_smoke.c -lm -o "$RUNNER_TEMP/builtin-test"
           "$RUNNER_TEMP/builtin-test"
+          cc -std=c11 -Wall -Wextra -Werror method_smoke.c -lm -o "$RUNNER_TEMP/method-test"
+          "$RUNNER_TEMP/method-test"
       - name: Build offline first-room diagnostic
         run: cargo build --release --manifest-path native/opengmk-gms2/Cargo.toml --example emit_private_linked
       - uses: actions/upload-artifact@v4

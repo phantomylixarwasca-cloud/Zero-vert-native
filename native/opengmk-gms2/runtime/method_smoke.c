@@ -28,5 +28,16 @@ int main(void){
     ZValue bind_args[]={marker,z_function(0)};
     if(!z_builtin_method(&ctx,bind_args,2,&constructor)||constructor.tag!=Z_METHOD||constructor.v.method.receiver!=0)return 61;
     if(!z_builtin_method_get_self(&ctx,&constructor,1,&info)||info.tag!=Z_UNDEFINED)return 62;
-    puts("ARM64 method receiver binding and invocation: 13/13 passed");return 0;
+    static ZStructArena arena;
+    ctx.struct_arena=&arena;
+    ZInstanceName slot_names[]={{0,0}};
+    ctx.instance_names=slot_names;ctx.instance_name_count=1;
+    if(!z_struct_new(&ctx,&ctx.struct_self)||!z_store(&ctx,-1,0,z_i32(75)))return 63;
+    a[0]=z_i32(-1);a[1]=z_function(0);
+    if(!z_builtin_method(&ctx,a,2,&method)||method.tag!=Z_STRUCT_METHOD)return 64;
+    if(!z_builtin_method_get_self(&ctx,&method,1,&info)||info.tag!=Z_STRUCT||info.v.str!=ctx.struct_self.v.str)return 65;
+    if(!z_call_dynamic(&ctx,ctx.struct_self,method,NULL,0,&out)||out.tag!=Z_I32||out.v.i!=75)return 66;
+    if(!z_not(z_i32(0),&out)||out.tag!=Z_BOOL||!out.v.i)return 67;
+    if(!z_not(z_i32(1),&out)||out.v.i)return 68;
+    puts("Native method receiver and Boolean checks passed");return 0;
 }
