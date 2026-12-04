@@ -42,7 +42,9 @@ static inline int z_event_dispatch(ZContext *c,const ZEventRuntime *r,size_t obj
     const ZEvent *e=z_event_lookup(r,object,kind,subtype);
     if(!e)return 1; /* No explicit code event. Default draw and other implicit
                       engine behavior are outside this diagnostic dispatcher. */
-    return z_event_run(c,r,e);
+    if(!z_event_run(c,r,e))return 0;
+    if(!c->event_active)z_instances_finish_activation(c->instance_registry);
+    return 1;
 }
 static inline int z_event_inherited(ZContext *c){
     const ZEventRuntime *r=c->event_runtime;

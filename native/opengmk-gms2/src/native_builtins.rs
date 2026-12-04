@@ -43,6 +43,7 @@ fn binding(name:&[u8])->Option<Builtin>{
         b"array_resize"=>("z_builtin_array_resize",2,2),
         b"array_delete"=>("z_builtin_array_delete",3,3),
         b"array_insert"=>("z_builtin_array_insert",3,64),
+        b"instance_activate_object"=>("z_builtin_instance_activate_object",1,1),
         b"instance_exists"=>("z_builtin_instance_exists",1,1),
         b"instance_number"=>("z_builtin_instance_number",1,1),
         b"instance_find"=>("z_builtin_instance_find",2,2),

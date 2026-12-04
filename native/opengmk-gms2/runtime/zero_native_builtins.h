@@ -345,6 +345,26 @@ static inline int z_query_instances(ZContext *c,ZValue target,size_t ordinal,siz
     }
     return 1;
 }
+static inline int z_builtin_instance_activate_object(ZContext *c,const ZValue *a,size_t n,ZValue *out){
+    if(!a||n!=1)return z_fail(c,Z_ERR_CALL);
+    ZInstanceRegistry *r=c->instance_registry;
+    if(!r||!c->event_active)return z_fail(c,Z_ERR_SCOPE);
+    ZValue target=a[0];
+    int by_id=target.tag==Z_RECEIVER||(target.tag==Z_I32&&target.v.i>=100000);
+    int all=target.tag==Z_I32&&target.v.i==-3;
+    uint32_t id;
+    if(target.tag==Z_ASSET||target.tag==Z_RECEIVER)id=target.v.str;
+    else if(target.tag==Z_I32&&(target.v.i>=0||all))id=(uint32_t)target.v.i;
+    else return z_fail(c,Z_ERR_VALUE);
+    if(!all&&!by_id&&(id>=r->object_count||!c->object_parents||c->object_count!=r->object_count))return z_fail(c,Z_ERR_SCOPE);
+    for(size_t i=0;i<r->used;i++){
+        ZInstanceSlot *slot=&r->slots[r->order[i]];
+        if(slot->status!=Z_INSTANCE_INACTIVE)continue;
+        if(all||(by_id?slot->value.id==id:z_with_object_matches(c,slot->value.object,id)))
+            slot->status=Z_INSTANCE_ACTIVATING;
+    }
+    *out=z_undefined();return 1;
+}
 static inline int z_builtin_instance_number(ZContext *c,const ZValue *a,size_t n,ZValue *out){
     if(n!=1||!a)return z_fail(c,Z_ERR_CALL);
     size_t count;uint32_t found;

@@ -13,7 +13,7 @@ typedef struct {
     uint32_t color;
     void *state;
 } ZInstance;
-enum { Z_INSTANCE_EMPTY=0,Z_INSTANCE_LIVE=1,Z_INSTANCE_DEAD=2 };
+enum { Z_INSTANCE_EMPTY=0,Z_INSTANCE_LIVE=1,Z_INSTANCE_DEAD=2,Z_INSTANCE_INACTIVE=3,Z_INSTANCE_ACTIVATING=4 };
 typedef struct { ZInstance value; unsigned status; } ZInstanceSlot;
 typedef struct {
     ZInstanceSlot *slots;size_t *order;
@@ -43,6 +43,13 @@ static inline int z_instances_add(ZInstanceRegistry *r,ZInstance value){
 static inline ZInstance *z_instances_find(ZInstanceRegistry *r,uint32_t id){
     ZInstanceSlot *s=z_instances_probe(r,id);
     return s&&s->status==Z_INSTANCE_LIVE?&s->value:NULL;
+}
+static inline void z_instances_finish_activation(ZInstanceRegistry *r){
+    if(!r)return;
+    for(size_t i=0;i<r->used;i++){
+        ZInstanceSlot *slot=&r->slots[r->order[i]];
+        if(slot->status==Z_INSTANCE_ACTIVATING){slot->status=Z_INSTANCE_LIVE;r->alive++;}
+    }
 }
 static inline int z_instances_destroy(ZInstanceRegistry *r,uint32_t id){
     ZInstanceSlot *s=z_instances_probe(r,id);
