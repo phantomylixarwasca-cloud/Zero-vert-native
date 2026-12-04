@@ -1,0 +1,31 @@
+name: Inspect recovered controller implementation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/inspect-controls.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  inspect:
+    if: ${{ github.event.repository.private == true }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ZERO-Sievert-recovered-smali
+          run-id: '45485733832'
+          github-token: ${{ github.token }}
+          path: recovered
+      - name: Read existing input implementation
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          for name in ['ControllerMapping','ControllerBridge','ControllerState','PadState','NativeInput','ControlLayout','TouchOverlay','PadPainter']:
+              files=list(Path('recovered').rglob(name+'.smali'))
+              assert len(files)==1,(name,files)
+              p=files[0]
+              print('===== '+name+' =====',flush=True)
+              print(p.read_text(),flush=True)
+          PY
