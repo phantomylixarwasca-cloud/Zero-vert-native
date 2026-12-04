@@ -1,0 +1,62 @@
+name: Audit aim and validate map grid 0.6.1
+on:
+  workflow_dispatch:
+  push:
+    branches: ['mobile/engine-aim-0.6.1']
+    paths:
+      - '.github/workflows/aim-map-audit.yml'
+      - 'recovery/inspect_aim_map.csx'
+      - 'recovery/patch_road_grid.csx'
+      - 'recovery/verify_road_grid.csx'
+      - 'recovery/patch_absolute_aim.csx'
+      - 'recovery/verify_absolute_aim.csx'
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: ${{ github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect verified reference without changing it
+        run: |
+          set -euo pipefail
+          python3 -m pip install gdown==5.2.0
+          python3 -m gdown "${PRIVATE_REFERENCE_ID:?}" -O reference.apk --quiet
+          echo '1b9a1c8620da20b37824b0a98e72635d88be311a943506c82368e118e5578a4a  reference.apk' | sha256sum -c -
+          python3 -m py_compile recovery/audit_atlas.py
+          python3 recovery/audit_atlas.py
+      - name: Locate actual aim conversion and validate road-grid candidate
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o utmt.zip https://github.com/UnderminersTeam/UndertaleModTool/releases/download/0.9.2.0/UTMT_CLI_v0.9.2.0-Ubuntu.zip
+          echo 'd182f00c0e5ced8d9252aa1f796374cfee077a3889a658e70b68685f9cd559c7  utmt.zip' | sha256sum -c -
+          unzip -q utmt.zip -d utmt
+          cli="$(find "$PWD/utmt" -type f -name UndertaleModCli -print -quit)"
+          test -n "$cli"
+          chmod +x "$cli"
+          unzip -p reference.apk assets/game.droid > game.droid
+          echo 'a3c80dd8a2852e7364804132985fc007dcc1c334ad75dfacba2ab488d8c3d9b5  game.droid' | sha256sum -c -
+          "$cli" load game.droid --scripts "$PWD/recovery/inspect_aim_map.csx" </dev/null | tee aim-map.txt
+          grep -F 'AIM MAP AND ATLAS AUDIT COMPLETE' aim-map.txt
+          "$cli" load game.droid --scripts "$PWD/recovery/verify_grid_patch.csx" </dev/null | tee before.txt
+          "$cli" load game.droid --scripts "$PWD/recovery/patch_grid_bounds.csx" --output grid-fixed.droid </dev/null | tee grid-patch.txt
+          grep -F 'PATCH_COMPILED debug_spawner_initialize' grid-patch.txt
+          "$cli" load grid-fixed.droid --scripts "$PWD/recovery/patch_road_grid.csx" --output map-fixed.droid </dev/null | tee road-patch.txt
+          grep -F 'PATCH_COMPILED map_road_grid' road-patch.txt
+          "$cli" load map-fixed.droid --scripts "$PWD/recovery/verify_road_grid.csx" </dev/null | tee road-after.txt
+          grep -Fx 'MAP_ROAD_PATCH_RELOADED' road-after.txt
+          "$cli" load map-fixed.droid --scripts "$PWD/recovery/patch_absolute_aim.csx" --output aim-fixed.droid </dev/null | tee aim-patch.txt
+          grep -F 'PATCH_COMPILED android_absolute_cursor' aim-patch.txt
+          "$cli" load aim-fixed.droid --scripts "$PWD/recovery/verify_absolute_aim.csx" </dev/null | tee aim-after.txt
+          grep -Fx 'AIM_PATCH_RELOADED' aim-after.txt
+          "$cli" load aim-fixed.droid --scripts "$PWD/recovery/verify_road_grid.csx" </dev/null | tee road-final.txt
+          grep -Fx 'MAP_ROAD_PATCH_RELOADED' road-final.txt
+          "$cli" load aim-fixed.droid --scripts "$PWD/recovery/verify_grid_patch.csx" </dev/null | tee after.txt
+          grep -Fx 'GUARDED_READ_LOOPS 2' after.txt
+          grep -E '^(TEXTURE_FINGERPRINT|MAPPING_FINGERPRINT|RESOURCE_COUNTS) ' before.txt > before.fingerprint
+          grep -E '^(TEXTURE_FINGERPRINT|MAPPING_FINGERPRINT|RESOURCE_COUNTS) ' after.txt > after.fingerprint
+          test "$(wc -l < before.fingerprint)" -eq 3
+          diff -u before.fingerprint after.fingerprint
+          echo 'MAP PATCH VALIDATED: artwork unchanged'

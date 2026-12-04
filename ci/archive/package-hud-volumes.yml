@@ -1,0 +1,71 @@
+name: Package HUD APK as 7z volumes
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/package-hud-volumes.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  package:
+    if: ${{ github.event.repository.private == true }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ZERO-Sievert-touch-HUD-test
+          run-id: '45543360320'
+          github-token: ${{ github.token }}
+          path: original
+      - name: Create standard 7z multivolume archive and verify extraction
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v 7zz >/dev/null; then seven=7zz; elif command -v 7z >/dev/null; then seven=7z; else sudo apt-get update && sudo apt-get install -y p7zip-full; seven=7z; fi
+          mkdir -p parts verify
+          apk="$(find original -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$apk"
+          mv "$apk" original/ZERO-Sievert-Modern-HUD.apk
+          (cd original && "$seven" a -t7z -mx=0 -v90m ../parts/ZERO-Sievert-Modern-HUD.7z ZERO-Sievert-Modern-HUD.apk)
+          "$seven" t parts/ZERO-Sievert-Modern-HUD.7z.001
+          "$seven" x parts/ZERO-Sievert-Modern-HUD.7z.001 -overify -y
+          cmp original/ZERO-Sievert-Modern-HUD.apk verify/ZERO-Sievert-Modern-HUD.apk
+          sha256sum original/ZERO-Sievert-Modern-HUD.apk
+          test "$(find parts -type f | wc -l)" -eq 6
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HUD-volume-001
+          path: parts/ZERO-Sievert-Modern-HUD.7z.001
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HUD-volume-002
+          path: parts/ZERO-Sievert-Modern-HUD.7z.002
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HUD-volume-003
+          path: parts/ZERO-Sievert-Modern-HUD.7z.003
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HUD-volume-004
+          path: parts/ZERO-Sievert-Modern-HUD.7z.004
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HUD-volume-005
+          path: parts/ZERO-Sievert-Modern-HUD.7z.005
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HUD-volume-006
+          path: parts/ZERO-Sievert-Modern-HUD.7z.006
+          compression-level: 0
+          if-no-files-found: error

@@ -1,0 +1,72 @@
+name: Build ZERO Sievert Android 0.2
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-android.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    if: ${{ github.event.repository.private == true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Unpack source bundle if present
+        run: |
+          if [ ! -d project ] && [ -f ZERO-Sievert-Android-0.2-GitHub-Actions.zip ]; then
+            unzip -q ZERO-Sievert-Android-0.2-GitHub-Actions.zip 'project/*'
+          fi
+          test -f project/build.py || { echo 'Missing Android project source bundle'; exit 1; }
+      - name: Test importer
+        run: python3 -m unittest discover -s project/tests -v
+      - name: Retrieve private game archive
+        env:
+          GAME_ARCHIVE_URL: ${{ secrets.GAME_ARCHIVE_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "$GAME_ARCHIVE_URL" ]; then
+            echo 'Missing GAME_ARCHIVE_URL repository secret' >&2
+            exit 1
+          fi
+          case "$GAME_ARCHIVE_URL" in
+            https://drive.google.com/*)
+              python3 -m pip install gdown==5.2.0
+              python3 -m gdown --fuzzy "$GAME_ARCHIVE_URL" -O "$RUNNER_TEMP/game.zip" --quiet
+              ;;
+            https://*) curl --fail --silent --location --proto '=https' --proto-redir '=https' --output "$RUNNER_TEMP/game.zip" "$GAME_ARCHIVE_URL" ;;
+            *) echo "HTTPS URL required"; exit 1 ;;
+          esac
+          python3 project/import_game.py "$RUNNER_TEMP/game.zip"
+          rm -f "$RUNNER_TEMP/game.zip"
+          python3 project/preflight.py --stage sources
+      - name: Prepare build tools
+        run: python3 project/prepare.py
+      - name: Convert game
+        run: |
+          chmod +x tools/utmt/UndertaleModCli
+          tools/utmt/UndertaleModCli load 'game/ZERO Sievert/data.win' --scripts project/android-compat.csx --output project/game.droid
+          python3 project/preflight.py --stage build
+      - name: Build and verify APK
+        run: |
+          python3 project/build.py
+          python3 project/verify_apk.py
+      - name: Upload private test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZERO-Sievert-Android-0.2-experimental
+          path: |
+            output/*.apk
+            output/SHA256SUMS.txt
+            project/build-report.json
+          if-no-files-found: error
+          retention-days: 3
