@@ -1,0 +1,30 @@
+name: Camera Cells 0.6.4 native component
+on:
+  workflow_dispatch:
+  push:
+    branches: ['mobile/camera-cells-0.6.4']
+    paths:
+      - 'camera-cells/**'
+      - '.github/workflows/camera-cells-native.yml'
+permissions:
+  contents: read
+jobs:
+  native-component:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android NDK
+        run: sdkmanager 'ndk;27.2.12479018'
+      - name: Test and compile ARM64
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          bash camera-cells/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: camera-cells-0.6.4-arm64-component
+          path: camera-cells/build/libzs_camera_cells.so
+          if-no-files-found: error

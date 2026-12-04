@@ -1,0 +1,21 @@
+// Skip submissions of regions containing only the original degenerate seed triangle.
+using System;
+using System.Linq;
+using System.Text.RegularExpressions;
+using UndertaleModLib.Compiler;
+using UndertaleModLib.Decompiler;
+EnsureDataLoaded();
+var ctx=new GlobalDecompileContext(Data);
+var create=GetDecompiledText("gml_Object_obj_vertex_grass_Create_0",ctx);
+var entry=Data.Code.Single(c=>c.Name.Content=="gml_Object_obj_vertex_grass_Draw_0");
+var src=GetDecompiledText(entry,ctx);
+if(create.Contains("DECOMPILER FAILED!")||src.Contains("DECOMPILER FAILED!"))throw new Exception("Cannot inspect grass buffers");
+var seed=new Regex(@"repeat\s*\(3\)\s*\{\s*vertex_position_3d\(_vbuff, 0, 0, 0\);\s*vertex_texcoord\(_vbuff, 0, 0\);\s*vertex_float1\(_vbuff, 0\);\s*\}");
+if(seed.Matches(create).Count!=1)throw new Exception("Unexpected grass seed triangle");
+var submit=new Regex(@"vertex_submit\(vbuff_array\[_x \+ \(region_width \* _y\)\], pr_trianglelist, _texture\);");
+if(submit.Matches(src).Count!=1)throw new Exception("Unexpected grass submit");
+var updated=submit.Replace(src,"var _zs_region_buffer = vbuff_array[_x + (region_width * _y)];\n            if (vertex_get_number(_zs_region_buffer) > 3)\n            {\n                vertex_submit(_zs_region_buffer, pr_trianglelist, _texture);\n            }");
+var compiler=new CodeImportGroup(Data,ctx){AutoCreateAssets=false};
+compiler.QueueReplace(entry,updated);
+compiler.Import();
+Console.WriteLine("PATCH_COMPILED grass_skip_degenerate: preserve all nonempty region submissions");
