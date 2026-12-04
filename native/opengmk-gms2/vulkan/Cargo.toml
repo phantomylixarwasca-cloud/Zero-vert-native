@@ -1,0 +1,8 @@
+[package]
+name = "zero-vulkan-smoke"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-only"
+[dependencies]
+zero-gms2-format = { path = ".." }
+wgpu = { version = "30", default-features = false, features = ["vulkan", "wgsl"] }

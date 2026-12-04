@@ -1,0 +1,32 @@
+#include "zero_native_builtins.h"
+#include <stdio.h>
+static int read_self(ZContext *c,const ZValue *a,size_t n,ZValue *out){
+    (void)a;if(n!=0)return 0;return z_load(c,-1,0,out);
+}
+int main(void){
+    ZValue first[1]={z_i32(17)},second[1]={z_i32(42)},a[2],out={0},method={0};
+    ZReceiver receivers[2]={{.id=100001,.slots=first,.count=1},{.id=100002,.slots=second,.count=1}};
+    const ZNativeCall functions[2]={read_self,NULL};
+    unsigned err=0;
+    ZContext ctx={.self=first,.self_count=1,.other=second,.other_count=1,.receivers=receivers,.receiver_count=2,.self_id=100001,.other_id=100002,.functions=functions,.function_count=2,.error=&err};
+    a[0]=z_i32(-2);a[1]=z_function(0);
+    if(!z_builtin_method(&ctx,a,2,&method)||method.tag!=Z_METHOD||method.v.method.receiver!=100002)return 1;
+    if(!z_invoke_method(&ctx,method,NULL,0,&out)||out.tag!=Z_I32||out.v.i!=42||ctx.self!=first)return 2;
+    if(!z_builtin_method_get_self(&ctx,&method,1,&out)||out.tag!=Z_RECEIVER||out.v.str!=100002)return 3;
+    if(!z_builtin_method_get_index(&ctx,&method,1,&out)||out.tag!=Z_FUNCTION||out.v.str!=0)return 4;
+    a[0]=z_undefined();a[1]=method;
+    if(!z_builtin_method(&ctx,a,2,&out)||out.v.method.receiver!=100001)return 5;
+    if(!z_invoke_method(&ctx,out,NULL,0,&out)||out.v.i!=17)return 6;
+    if(!z_builtin_is_method(&ctx,&method,1,&out)||!out.v.i)return 7;
+    a[0]=z_i32(999);if(z_builtin_method(&ctx,a,2,&out)||err!=Z_ERR_SCOPE)return 8;
+    err=0;ctx.receiver_count=1;
+    if(z_invoke_method(&ctx,method,NULL,0,&out)||err!=Z_ERR_SCOPE)return 9;
+    err=0;a[0]=z_i32(-1);a[1]=z_function(1);
+    if(!z_builtin_method(&ctx,a,2,&method)||z_invoke_method(&ctx,method,NULL,0,&out)||err!=Z_ERR_CALL)return 10;
+    ZValue marker,constructor,info;
+    if(!z_builtin_null_object(&ctx,NULL,0,&marker))return 60;
+    ZValue bind_args[]={marker,z_function(0)};
+    if(!z_builtin_method(&ctx,bind_args,2,&constructor)||constructor.tag!=Z_METHOD||constructor.v.method.receiver!=0)return 61;
+    if(!z_builtin_method_get_self(&ctx,&constructor,1,&info)||info.tag!=Z_UNDEFINED)return 62;
+    puts("ARM64 method receiver binding and invocation: 13/13 passed");return 0;
+}

@@ -1,0 +1,23 @@
+name: Native startup tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'native/opengmk-gms2/**'
+      - '.github/workflows/native-tests.yml'
+permissions:
+  contents: read
+jobs:
+  startup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the bytecode compiler and constructor
+        run: cargo test --manifest-path native/opengmk-gms2/Cargo.toml --lib
+      - name: Verify runtime object construction
+        working-directory: native/opengmk-gms2/runtime
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror struct_array_smoke.c -lm -o "$RUNNER_TEMP/struct-test"
+          "$RUNNER_TEMP/struct-test"

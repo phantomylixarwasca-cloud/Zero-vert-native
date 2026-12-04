@@ -1,0 +1,15 @@
+[package]
+name = "zero-vulkan-probe"
+version = "0.5.1"
+edition = "2021"
+license = "GPL-2.0-only"
+[lib]
+name = "zero_vulkan_probe"
+crate-type = ["cdylib"]
+[dependencies]
+zero-gms2-format = { path = ".." }
+wgpu = { version = "30", default-features = false, features = ["vulkan", "wgsl"] }
+jni = "0.21.1"
+
+raw-window-handle = "0.6"
+

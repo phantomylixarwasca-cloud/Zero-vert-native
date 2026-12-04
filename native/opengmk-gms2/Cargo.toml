@@ -1,0 +1,11 @@
+[package]
+name = "zero-gms2-format"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-only"
+
+[dependencies]
+
+png = "0.17.16"
+
+bzip2 = "0.6.1"

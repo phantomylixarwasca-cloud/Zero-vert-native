@@ -1,0 +1,405 @@
+name: OpenGMK GMS2 format preflight
+on:
+  workflow_dispatch:
+  push:
+    branches: [native/opengmk-vulkan]
+    paths:
+      - 'native/opengmk-gms2/**'
+      - '.github/workflows/opengmk-gms2-preflight.yml'
+permissions:
+  contents: read
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test format reader (synthetic fixtures only)
+        run: cargo test --manifest-path native/opengmk-gms2/Cargo.toml --verbose
+      - name: Compile read-only inspector
+        run: cargo build --release --manifest-path native/opengmk-gms2/Cargo.toml
+      - name: Fetch pinned upstream engine source
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          git clone --no-checkout https://github.com/Klisee/Reloaded-OpenGMK.git "$dir/upstream"
+          git -C "$dir/upstream" checkout --detach c172c32f5cc9f6165a6619683b0ee2875168174a
+          test -f "$dir/upstream/engine/src/OpenGMK/gm8emulator/src/render/wgpu_backend/mod.rs"
+          grep -n 'backend-wgpu' "$dir/upstream/engine/src/OpenGMK/gm8emulator/Cargo.toml"
+      - name: Verify compiled inspector and report result
+        run: |
+          test -x native/opengmk-gms2/target/release/zero-gms2-format
+          sha256sum native/opengmk-gms2/target/release/zero-gms2-format
+          echo 'Format reader tests and Linux compilation passed. No APK or Vulkan execution yet.' >> "$GITHUB_STEP_SUMMARY"
+  real-format-audit:
+    if: ${{ github.event.repository.private == true }}
+    runs-on: ubuntu-latest
+    needs: format
+    # Larger native translation units require more time for optimized Android linking.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android NDK for private ARM64 compilation
+        run: |
+          sdkmanager 'ndk;27.2.12479018'
+          sudo apt-get update -qq
+          sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
+      - name: Inspect existing private test reference without publishing assets
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          python3 -m venv "$dir/venv"
+          "$dir/venv/bin/python" -m pip install gdown==5.2.0
+          "$dir/venv/bin/python" -m gdown "${PRIVATE_REFERENCE_ID:?}" -O "$dir/reference.apk" --quiet
+          python3 - "$dir" <<'PY'
+          import sys, zipfile, pathlib, hashlib, shutil
+          root=pathlib.Path(sys.argv[1])
+          with zipfile.ZipFile(root/'reference.apk') as z, z.open('assets/game.droid') as src, open(root/'data.win','wb') as dst:
+              shutil.copyfileobj(src,dst)
+          with open(root/'data.win','rb') as f:
+              assert hashlib.file_digest(f,'sha256').hexdigest()=='a3c80dd8a2852e7364804132985fc007dcc1c334ad75dfacba2ab488d8c3d9b5'
+          PY
+          cargo run --release --manifest-path native/opengmk-gms2/Cargo.toml -- "$dir/data.win"
+          cargo run --release --manifest-path native/opengmk-gms2/Cargo.toml --example emit_private_rooms -- "$dir/data.win" "$dir/room-fixture.bin"
+          aarch64-linux-gnu-gcc -O2 -static -std=c11 -Wall -Wextra -Werror -I native/opengmk-gms2/runtime native/opengmk-gms2/runtime/private_room_registry_test.c -o "$dir/room-registry"
+          timeout 60s qemu-aarch64 "$dir/room-registry" "$dir/room-fixture.bin"
+          cargo run --release --manifest-path native/opengmk-gms2/Cargo.toml --example emit_private_native -- "$dir/data.win" "$dir/private.c" "$dir/private_test.c" > "$dir/emission.txt"
+          cat "$dir/emission.txt"
+          toolchain="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          if ! "$toolchain/aarch64-linux-android29-clang" -O2 -fPIC -shared -std=c11 -Wl,--no-undefined -I native/opengmk-gms2/runtime "$dir/private.c" -o "$dir/private.so" >"$dir/compiler.log" 2>&1; then
+            echo "Private native compilation failed (source and compiler diagnostics withheld to avoid publishing game code)"
+            exit 1
+          fi
+          "$toolchain/llvm-readelf" -h "$dir/private.so" | grep 'AArch64'
+          expected="$(awk -F '[ =]' '/^private native emission:/{print $5}' "$dir/emission.txt")"
+          actual="$("$toolchain/llvm-nm" --defined-only --extern-only "$dir/private.so" | grep -c ' T zero_game_entry_')"
+          test "$actual" -eq "$expected"
+          echo "Private Android ARM64 native compilation: exported_functions=$actual; no distribution"
+          if ! aarch64-linux-gnu-gcc -O2 -static -std=c11 -I native/opengmk-gms2/runtime "$dir/private.c" "$dir/private_test.c" -o "$dir/private_test" >"$dir/test_compile.log" 2>&1; then
+            echo "Private isolated test compilation failed (diagnostics withheld)"
+            exit 1
+          fi
+          timeout 30s qemu-aarch64 "$dir/private_test"
+          cargo run --release --manifest-path native/opengmk-gms2/Cargo.toml --example emit_private_linked -- "$dir/data.win" "$dir/linked.c"
+          if timeout 240s aarch64-linux-gnu-gcc -O0 -static -std=c11 -I native/opengmk-gms2/runtime "$dir/linked.c" -lm -o "$dir/linked" >"$dir/linked_compile.log" 2>&1; then
+            :
+          else
+            status=$?
+            echo "Private linked compilation failed or timed out (status=$status; diagnostics withheld)"
+            exit 1
+          fi
+          mkdir -m 700 "$dir/saves"
+          timeout 180s qemu-aarch64 "$dir/linked" "$dir/data.win" "$dir/saves/"
+          if timeout 240s "$toolchain/aarch64-linux-android29-clang" -O0 -std=c11 -Wl,--no-undefined -I native/opengmk-gms2/runtime "$dir/linked.c" -lm -o "$dir/linked_android" >"$dir/linked_android.log" 2>&1; then
+            :
+          else
+            status=$?
+            echo "Private linked Android build failed or timed out (status=$status; diagnostics withheld)"
+            exit 1
+          fi
+          "$toolchain/llvm-readelf" -h "$dir/linked_android" | grep AArch64
+          echo 'Linked original calls use controlled numeric/undefined fixtures and arity-checked positional arguments; no gameplay or semantic parity demonstrated.' >> "$GITHUB_STEP_SUMMARY"
+          echo "Original isolated entry tests ran on Linux ARM64 via QEMU CI only; no Android game execution or full GML semantic validation." >> "$GITHUB_STEP_SUMMARY"
+          echo "Private Android ARM64 shared library compiled with $actual generated entry points. No game code uploaded; no gameplay or semantic equivalence verified." >> "$GITHUB_STEP_SUMMARY"
+  aarch64-codegen-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ARM64 cross compiler and test emulator
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
+      - name: Generate and execute synthetic ARM64 leaf
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          cargo run --quiet --manifest-path native/opengmk-gms2/Cargo.toml --example arm64_smoke > "$dir/leaf.S"
+          printf '#include <stdio.h>\nextern int zero_aot_test(void);\nint main(void){int n=zero_aot_test(); printf("ARM64 synthetic result=%%d\\n",n); return n==45?0:1;}\n' > "$dir/main.c"
+          aarch64-linux-gnu-gcc -static "$dir/main.c" "$dir/leaf.S" -o "$dir/test-arm64"
+          file "$dir/test-arm64"
+          qemu-aarch64 "$dir/test-arm64"
+          echo 'Synthetic ARM64 code generation only; QEMU is a CI test tool, not part of the Android port.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Execute native conditional branches on ARM64 test target
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          cargo run --quiet --manifest-path native/opengmk-gms2/Cargo.toml --example arm64_cfg_smoke > "$dir/cfg.S"
+          cat > "$dir/main.c" <<'C'
+          #include <stdint.h>
+          #include <stdio.h>
+          extern int32_t zero_cfg_test(const int32_t *);
+          int main(void) {
+              int32_t inputs[]={-10,9,10,99};
+              int32_t want[]={45,45,-3,-3};
+              for(int i=0;i<4;i++){
+                  int32_t got=zero_cfg_test(&inputs[i]);
+                  printf("ARM64 branch input=%d result=%d expected=%d\n",inputs[i],got,want[i]);
+                  if(got!=want[i])return 1;
+              }
+              return 0;
+          }
+          C
+          aarch64-linux-gnu-gcc -static "$dir/main.c" "$dir/cfg.S" -o "$dir/test"
+          qemu-aarch64 "$dir/test"
+      - name: Compile and execute tagged native value ABI
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          cargo run --quiet --manifest-path native/opengmk-gms2/Cargo.toml --example arm64_tagged_smoke > "$dir/generated.c"
+          cat > "$dir/main.c" <<'C'
+          #include "zero_native_runtime.h"
+          #include <stdio.h>
+          extern int zero_tagged_test(ZContext *,ZValue *);
+          int main(void) {
+              ZValue local[4]={0},out={0};
+              ZContext ctx={.local=local,.local_count=4};
+              int ok=zero_tagged_test(&ctx,&out);
+              printf("ARM64 tagged result: ok=%d tag=%d value=%d local=%d\n",ok,out.tag,out.v.i,local[2].v.i);
+              return !(ok && out.tag==Z_I32 && out.v.i==13 && local[2].v.i==7);
+          }
+          C
+          aarch64-linux-gnu-gcc -O2 -static -std=c11 -I native/opengmk-gms2/runtime "$dir/generated.c" "$dir/main.c" -o "$dir/tagged"
+          qemu-aarch64 "$dir/tagged"
+      - name: Execute native calls with ordered arguments and missing-target rejection
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          cargo run --quiet --manifest-path native/opengmk-gms2/Cargo.toml --example arm64_call_smoke > "$dir/generated.c"
+          cat > "$dir/main.c" <<'C'
+          #include "zero_native_runtime.h"
+          #include <stdio.h>
+          extern int zero_call_test(ZContext *,ZValue *);
+          static int callee(ZContext *ctx,const ZValue *args,size_t n,ZValue *out){
+              if(n!=2||ctx->local!=NULL||ctx->call_depth!=1)return 0;
+              return z_sub(args[0],args[1],out);
+          }
+          int main(void){
+              ZNativeCall functions[4]={0,0,0,callee};
+              ZContext ctx={.functions=functions,.function_count=4};
+              ZValue out={0};
+              int ok=zero_call_test(&ctx,&out);
+              printf("ARM64 native call: ok=%d result=%d expected=5\n",ok,out.v.i);
+              if(!ok||out.tag!=Z_I32||out.v.i!=5)return 1;
+              functions[3]=NULL;
+              if(zero_call_test(&ctx,&out))return 2;
+              puts("Missing native target rejected");
+              return 0;
+          }
+          C
+          aarch64-linux-gnu-gcc -O2 -static -std=c11 -I native/opengmk-gms2/runtime "$dir/generated.c" "$dir/main.c" -o "$dir/call"
+          qemu-aarch64 "$dir/call"
+      - name: Verify exact mobile executable-memory helper and cache synchronization
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          cat > "$dir/main.c" <<'C'
+          #include <stdint.h>
+          #include <stddef.h>
+          #include <stdio.h>
+          typedef struct {uint64_t tag,bits;} Value;
+          extern int zero_execute_leaves(const uint32_t *,size_t,Value *);
+          extern int zero_execute_bound_leaves(const uint32_t *,size_t,const Value *,size_t,Value *);
+          int main(void){
+              uint32_t w[24]={
+                  0xd503245f,0xd2800060,0xd28ef101,0xf2aaacc1,0xf2c66881,0xf2e22441,0xd65f03c0,0xd503201f,
+                  0xd503245f,0xd2800000,0xd2800001,0xf2a00001,0xf2c00001,0xf2e00001,0xd65f03c0,0xd503201f,
+                  0xd503245f,0xd2800020,0x528000e1,0x72a00001,0x52800042,0x72a00002,0x4b020021,0xd65f03c0
+              };
+              Value v[3]={{0}};
+              int err=zero_execute_leaves(w,3,v);
+              int ok=!err&&v[0].tag==3&&v[0].bits==UINT64_C(0x1122334455667788)&&v[1].tag==0&&v[1].bits==0&&v[2].tag==1&&v[2].bits==5;
+              printf("ARM64 mobile helper: errno=%d passed=%d\n",err,ok);
+              if(!ok)return 1;
+              uint32_t getter[]={0xd503245f,0xa9400400,0xd65f03c0,0xd503201f,0xd503201f,0xd503201f,0xd503201f,0xd503201f};
+              Value inputs[]={{1,0x13579bdf},{3,UINT64_C(0x400921fb54442d18)},{5,19}};
+              Value outputs[3]={{0}};
+              err=zero_execute_bound_leaves(getter,1,inputs,3,outputs);
+              ok=!err;
+              for(int i=0;i<3;i++)ok=ok&&outputs[i].tag==inputs[i].tag&&outputs[i].bits==inputs[i].bits;
+              printf("Mobile bound getter: errno=%d passed=%d cases=3\n",err,ok);
+              return !ok;
+          }
+          C
+          aarch64-linux-gnu-gcc -O2 -static -std=gnu11 native/opengmk-gms2/probe/aot/src/leaf_exec.c "$dir/main.c" -o "$dir/mobile"
+          qemu-aarch64 "$dir/mobile"
+      - name: Execute generated variable getter with three tagged inputs
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          aarch64-linux-gnu-gcc -O2 -static -std=gnu11 native/opengmk-gms2/runtime/getter_smoke.c -o "$dir/getter"
+          qemu-aarch64 "$dir/getter"
+      - name: Execute generated native assignments and state readback
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          cargo run --quiet --manifest-path native/opengmk-gms2/Cargo.toml --example arm64_state_smoke > "$dir/state.S"
+          aarch64-linux-gnu-gcc -O2 -static -std=c11 native/opengmk-gms2/runtime/state_smoke.c "$dir/state.S" -o "$dir/state"
+          qemu-aarch64 "$dir/state"
+      - name: Validate executable state mapping with generated instructions
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          cat > "$dir/main.c" <<'C'
+          #include <stdint.h>
+          #include <stddef.h>
+          #include <stdio.h>
+          typedef struct {uint64_t tag,bits;} Value;
+          typedef struct {Value initial,source;uint64_t alias,readback;} StateInput;
+          typedef struct {Value dest,source,readback;uint64_t guard_ok;} StateOutput;
+          extern int zero_execute_state(const uint32_t *,size_t,const StateInput *,size_t,StateOutput *);
+          int main(void){
+              uint32_t words[20]={0xd503245f,0xa9400c22,0xa9000c02,0xd65f03c0,
+                  0xd503201f,0xd503201f,0xd503201f,0xd503201f,0xd503201f,0xd503201f,0xd503201f,0xd503201f,
+                  0xd503245f,0xa9400400,0xd65f03c0,0xd503201f,0xd503201f,0xd503201f,0xd503201f,0xd503201f};
+              StateInput in[2]={{{1,99},{3,42},0,1},{{1,11},{3,72},1,1}};
+              StateOutput out[2]={0};
+              int err=zero_execute_state(words,1,in,2,out);
+              int ok=!err&&out[0].dest.tag==3&&out[0].dest.bits==42&&out[0].readback.tag==3&&out[0].readback.bits==42&&out[0].source.bits==42&&out[0].guard_ok&&out[1].dest.tag==1&&out[1].dest.bits==11&&out[1].readback.bits==11&&out[1].source.bits==72&&out[1].guard_ok;
+              printf("Mobile state assignment and original-shaped getter: errno=%d passed=%d\n",err,ok);
+              return !ok;
+          }
+          C
+          aarch64-linux-gnu-gcc -O2 -static -std=gnu11 native/opengmk-gms2/probe/aot/src/leaf_exec.c "$dir/main.c" -o "$dir/state"
+          qemu-aarch64 "$dir/state"
+      - name: Verify separate instance slots and additional numeric operations
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          aarch64-linux-gnu-gcc -O2 -static -std=c11 -I native/opengmk-gms2/runtime native/opengmk-gms2/runtime/instance_numeric_smoke.c -o "$dir/instance"
+          qemu-aarch64 "$dir/instance"
+      - name: Verify exact-name instance variable existence and presence tracking
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          aarch64-linux-gnu-gcc -O2 -static -std=c11 -Wall -Wextra -Werror -I native/opengmk-gms2/runtime native/opengmk-gms2/runtime/instance_variable_smoke.c -o "$dir/instance-variable"
+          qemu-aarch64 "$dir/instance-variable"
+      - name: Verify native with-context iteration and unwind
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          aarch64-linux-gnu-gcc -O2 -static -std=c11 -Wall -Wextra -Werror -I native/opengmk-gms2/runtime native/opengmk-gms2/runtime/with_smoke.c -o "$dir/with"
+          qemu-aarch64 "$dir/with"
+      - name: Verify positional arguments and frame isolation
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          aarch64-linux-gnu-gcc -O2 -static -std=c11 -I native/opengmk-gms2/runtime native/opengmk-gms2/runtime/argument_smoke.c -o "$dir/args"
+          qemu-aarch64 "$dir/args"
+      - name: Verify conservative numeric conversion helpers
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          aarch64-linux-gnu-gcc -O2 -static -std=c11 -I native/opengmk-gms2/runtime native/opengmk-gms2/runtime/conversion_smoke.c -o "$dir/conversions"
+          qemu-aarch64 "$dir/conversions"
+      - name: Verify opaque native function identities
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          aarch64-linux-gnu-gcc -O2 -static -std=c11 -I native/opengmk-gms2/runtime native/opengmk-gms2/runtime/function_identity_smoke.c -o "$dir/function"
+          qemu-aarch64 "$dir/function"
+      - name: Execute compiled stack duplication
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          cargo run --quiet --manifest-path native/opengmk-gms2/Cargo.toml --example arm64_dup_smoke > "$dir/dup.c"
+          aarch64-linux-gnu-gcc -O2 -static -std=c11 -I native/opengmk-gms2/runtime "$dir/dup.c" native/opengmk-gms2/runtime/dup_smoke.c -o "$dir/dup"
+          qemu-aarch64 "$dir/dup"
+      - name: Test native math builtin bindings
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          aarch64-linux-gnu-gcc -O2 -static -std=c11 -I native/opengmk-gms2/runtime native/opengmk-gms2/runtime/builtin_math_smoke.c -lm -o "$dir/math"
+          qemu-aarch64 "$dir/math"
+      - name: Test native method receiver identity and invocation
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          aarch64-linux-gnu-gcc -O2 -static -std=c11 -I native/opengmk-gms2/runtime native/opengmk-gms2/runtime/method_smoke.c -lm -o "$dir/method"
+          qemu-aarch64 "$dir/method"
+      - name: Test native event dispatch and inherited receiver context
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          aarch64-linux-gnu-gcc -O2 -static -std=c11 -I native/opengmk-gms2/runtime native/opengmk-gms2/runtime/event_smoke.c -lm -o "$dir/events"
+          qemu-aarch64 "$dir/events"
+      - name: Test native room instance registry
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          aarch64-linux-gnu-gcc -O2 -static -std=c11 -Wall -Wextra -Werror -I native/opengmk-gms2/runtime native/opengmk-gms2/runtime/instance_registry_smoke.c -o "$dir/registry"
+          qemu-aarch64 "$dir/registry"
+          echo 'ARM64 room instance registry: 13/13 passed'
+      - name: Test native persistent instance step scheduler
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          aarch64-linux-gnu-gcc -O2 -static -std=c11 -I native/opengmk-gms2/runtime native/opengmk-gms2/runtime/frame_smoke.c -lm -o "$dir/frame"
+          qemu-aarch64 "$dir/frame"
+      - name: Test native builtin instance and room snapshot reads
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          aarch64-linux-gnu-gcc -O2 -static -std=c11 -I native/opengmk-gms2/runtime native/opengmk-gms2/runtime/builtin_state_smoke.c -lm -o "$dir/builtin-state"
+          qemu-aarch64 "$dir/builtin-state"
+      - name: Test native struct and mutable array builtins
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          aarch64-linux-gnu-gcc -O2 -static -std=c11 -Wall -Wextra -Werror -I native/opengmk-gms2/runtime native/opengmk-gms2/runtime/struct_array_smoke.c -lm -o "$dir/struct-array"
+          qemu-aarch64 "$dir/struct-array"
+  vulkan-texture-smoke:
+    if: ${{ github.event.repository.private == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Vulkan CI driver and pinned Rust
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y mesa-vulkan-drivers libvulkan1
+          rustup toolchain install 1.99.0 --profile minimal
+      - name: Verify original texture upload and exact readback (CI software Vulkan permitted)
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          python3 -m venv "$dir/venv"
+          "$dir/venv/bin/python" -m pip install gdown==5.2.0
+          "$dir/venv/bin/python" -m gdown "${PRIVATE_REFERENCE_ID:?}" -O "$dir/reference.apk" --quiet
+          python3 - "$dir" <<'PY'
+          import sys, zipfile, pathlib, hashlib, shutil
+          root=pathlib.Path(sys.argv[1])
+          with zipfile.ZipFile(root/'reference.apk') as z, z.open('assets/game.droid') as src, open(root/'data.win','wb') as dst:
+              shutil.copyfileobj(src,dst)
+          with open(root/'data.win','rb') as f:
+              assert hashlib.file_digest(f,'sha256').hexdigest()=='a3c80dd8a2852e7364804132985fc007dcc1c334ad75dfacba2ab488d8c3d9b5'
+          PY
+          cargo +1.99.0 run --release --manifest-path native/opengmk-gms2/vulkan/Cargo.toml -- "$dir/data.win"
+          echo 'CI Vulkan texture readback is not a physical Android GPU test.' >> "$GITHUB_STEP_SUMMARY"
