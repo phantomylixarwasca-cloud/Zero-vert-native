@@ -1,0 +1,150 @@
+name: Build Android universal performance preview
+on:
+  workflow_dispatch:
+  push:
+    branches: ['mobile/render-work-0.6.2']
+    paths:
+      - '.github/workflows/mobile-performance.yml'
+      - 'recovery/**'
+permissions:
+  contents: write
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  apk:
+    if: ${{ github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Prepare private release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=performance-0.6.2.1-recovery
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "ZERO Sievert 0.6.2.1 Recovery" --notes "Recovery: removes unsupported vertex_submit_ext; preserves verified map and touch fixes, EGL metrics and compatible grass optimization." --prerelease
+          fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Prepare Android tools and the working reference
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018'
+          python3 -m pip install gdown==5.2.0
+          curl -fsSL --retry 3 -o apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar
+          python3 -m gdown "${PRIVATE_REFERENCE_ID:?}" -O reference.apk --quiet
+          echo '1b9a1c8620da20b37824b0a98e72635d88be311a943506c82368e118e5578a4a  reference.apk' | sha256sum -c -
+      - name: Compile and verify grid, aim and render patches
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o utmt.zip https://github.com/UnderminersTeam/UndertaleModTool/releases/download/0.9.2.0/UTMT_CLI_v0.9.2.0-Ubuntu.zip
+          echo 'd182f00c0e5ced8d9252aa1f796374cfee077a3889a658e70b68685f9cd559c7  utmt.zip' | sha256sum -c -
+          unzip -q utmt.zip -d utmt
+          cli="$(find "$PWD/utmt" -type f -name UndertaleModCli -print -quit)"
+          test -n "$cli"
+          chmod +x "$cli"
+          unzip -p reference.apk assets/game.droid > game.droid
+          echo 'a3c80dd8a2852e7364804132985fc007dcc1c334ad75dfacba2ab488d8c3d9b5  game.droid' | sha256sum -c -
+          "$cli" load game.droid --scripts "$PWD/recovery/verify_grid_patch.csx" </dev/null | tee before.txt
+          "$cli" load game.droid --scripts "$PWD/recovery/patch_grid_bounds.csx" --output grid-fixed.droid </dev/null | tee grid-patch.txt
+          grep -F 'PATCH_COMPILED debug_spawner_initialize' grid-patch.txt
+          "$cli" load grid-fixed.droid --scripts "$PWD/recovery/patch_road_grid.csx" --output map-fixed.droid </dev/null | tee road-patch.txt
+          grep -F 'PATCH_COMPILED map_road_grid' road-patch.txt
+          "$cli" load map-fixed.droid --scripts "$PWD/recovery/verify_road_grid.csx" </dev/null | tee road-after.txt
+          grep -Fx 'MAP_ROAD_PATCH_RELOADED' road-after.txt
+          "$cli" load map-fixed.droid --scripts "$PWD/recovery/patch_absolute_aim.csx" --output aim-fixed.droid </dev/null | tee aim-patch.txt
+          grep -F 'PATCH_COMPILED android_absolute_cursor' aim-patch.txt
+          "$cli" load aim-fixed.droid --scripts "$PWD/recovery/verify_absolute_aim.csx" </dev/null | tee aim-after.txt
+          grep -Fx 'AIM_PATCH_RELOADED' aim-after.txt
+          "$cli" load aim-fixed.droid --scripts "$PWD/recovery/verify_road_grid.csx" </dev/null | tee road-final.txt
+          grep -Fx 'MAP_ROAD_PATCH_RELOADED' road-final.txt
+          # Compiler acceptance does not prove runtime API availability.
+          unzip -p reference.apk lib/arm64-v8a/libyoyo.so > runner-abi.so
+          python3 recovery/check_render_api.py runner-abi.so
+          if [ -f grass-api-verified.flag ]; then
+            "$cli" load aim-fixed.droid --scripts "$PWD/recovery/patch_grass_submit.csx" --output render-fixed.droid </dev/null | tee grass-patch.txt
+            grep -F 'PATCH_COMPILED grass_skip_degenerate' grass-patch.txt
+            "$cli" load render-fixed.droid --scripts "$PWD/recovery/verify_grass_submit.csx" </dev/null | tee render-after.txt
+            grep -Fx 'GRASS_PATCH_RELOADED' render-after.txt
+          else
+            cp aim-fixed.droid render-fixed.droid
+            echo 'Grass count API not found in runner; preserving original draw path'
+          fi
+          "$cli" load render-fixed.droid --scripts "$PWD/recovery/verify_recovery_render.csx" </dev/null | tee recovery.txt
+          grep -Fx 'RECOVERY_RENDER_VERIFIED' recovery.txt
+          "$cli" load render-fixed.droid --scripts "$PWD/recovery/verify_absolute_aim.csx" </dev/null | tee aim-final.txt
+          grep -Fx 'AIM_PATCH_RELOADED' aim-final.txt
+          "$cli" load render-fixed.droid --scripts "$PWD/recovery/verify_road_grid.csx" </dev/null | tee map-final.txt
+          grep -Fx 'MAP_ROAD_PATCH_RELOADED' map-final.txt
+          "$cli" load render-fixed.droid --scripts "$PWD/recovery/verify_grid_patch.csx" </dev/null | tee after.txt
+          grep -Fx 'GUARDED_READ_LOOPS 2' after.txt
+          grep -E '^(TEXTURE_FINGERPRINT|MAPPING_FINGERPRINT|RESOURCE_COUNTS) ' before.txt > before.fingerprint
+          grep -E '^(TEXTURE_FINGERPRINT|MAPPING_FINGERPRINT|RESOURCE_COUNTS) ' after.txt > after.fingerprint
+          test "$(wc -l < before.fingerprint)" -eq 3
+          diff -u before.fingerprint after.fingerprint
+          echo 'RENDER PATCH VALIDATED: artwork unchanged'
+      - name: Build mobile HUD and engine settings
+        run: |
+          set -euo pipefail
+          cc="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
+          "$cc" -O2 -fPIC -shared -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 -Wl,--no-undefined recovery/frame_meter.c -lEGL -o libzs_frame_meter.so
+          java -jar apktool.jar d -r -f -o decoded reference.apk
+          python3 -m py_compile recovery/mobile_profiles.py recovery/compile_modern_hud.py recovery/patch_modern_hud.py recovery/patch_touch_hud.py
+          # Inspect the actual runner's touch and mouse entrypoints, without altering them.
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          for p in Path('decoded/smali').rglob('*.smali'):
+              if p.name not in ('DemoGLSurfaceView.smali','RunnerJNILib.smali'): continue
+              for m in re.finditer(r'(?ms)^\.method .*?^\.end method',p.read_text()):
+                  if re.search(r'(?i)TouchEvent|MouseMoveEvent',m.group().splitlines()[0]):
+                      print(p.name,m.group()[:18000])
+          PY
+          python3 recovery/patch_touch_hud.py decoded
+          python3 recovery/compile_modern_hud.py decoded
+          test -f 'decoded/smali_classes2/com/zerosievert/test/ModernHud$ScreenWatch.smali'
+          java -jar apktool.jar b decoded -o rebuilt.apk
+          python3 recovery/repack_reference.py --mobile-performance --engine-grid
+      - name: Align, sign and verify the independent preview
+        run: |
+          set -euo pipefail
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir -p output
+          apk=output/ZERO-Sievert-Rendimiento.apk
+          "$bt/zipalign" -P 16 -f 4 unsigned.apk aligned.apk
+          keytool -genkeypair -keystore "$RUNNER_TEMP/preview.p12" -storepass android -keypass android -storetype PKCS12 -alias preview -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=ZERO Sievert Performance Preview'
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/preview.p12" --ks-pass pass:android --key-pass pass:android --out "$apk" aligned.apk
+          "$bt/apksigner" verify --verbose "$apk"
+          "$bt/zipalign" -c -P 16 4 "$apk"
+          "$bt/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='com.zerosievert.mobilerender'" "$RUNNER_TEMP/badging.txt"
+          grep -F "native-code: 'arm64-v8a'" "$RUNNER_TEMP/badging.txt"
+          grep -F "versionName='0.6.2.1-recovery'" "$RUNNER_TEMP/badging.txt"
+          "$bt/aapt2" dump xmltree "$apk" --file AndroidManifest.xml > "$RUNNER_TEMP/manifest.txt"
+          grep -F 'com.android.graphics.driver.prefer_angle' "$RUNNER_TEMP/manifest.txt"
+          python3 -m zipfile -t "$apk"
+          sha256sum "$apk" | tee output/SHA256SUMS.txt
+      - name: Publish private performance APK release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "$GITHUB_REF"
+          branch_head="$(git rev-parse FETCH_HEAD)"
+          if [ "$branch_head" != "$GITHUB_SHA" ]; then
+            echo "Skipping release upload: this build was superseded by a newer commit."
+            exit 1
+          fi
+          tag="performance-0.6.2.1-recovery"
+          apk="output/ZERO-Sievert-Rendimiento.apk"
+          gh release view "$tag" >/dev/null
+          gh release upload "$tag" "$apk" output/SHA256SUMS.txt --clobber

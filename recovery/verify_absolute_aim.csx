@@ -1,0 +1,10 @@
+using System;
+using System.Text.RegularExpressions;
+using UndertaleModLib.Decompiler;
+EnsureDataLoaded();
+var ctx=new GlobalDecompileContext(Data);
+var src=GetDecompiledText("gml_Object_obj_cursor_Step_1",ctx);
+var mouse=GetDecompiledText("gml_Object_obj_mouse_Step_2",ctx);
+if(src.Contains("DECOMPILER FAILED!")||mouse.Contains("DECOMPILER FAILED!"))throw new Exception("Cannot reload aim patch");
+if(!src.Contains("_zs_android")||!src.Contains("_zs_touch")||!src.Contains("device_mouse_check_button")||!src.Contains("os_android")||!src.Contains("on_ui_last_frame")||!src.Contains("mouse_x")||!src.Contains("mouse_y")||!mouse.Contains("os_android"))throw new Exception("Absolute cursor patch missing");
+Console.WriteLine("AIM_PATCH_RELOADED");
