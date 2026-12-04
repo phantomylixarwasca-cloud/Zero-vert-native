@@ -1,0 +1,13 @@
+[package]
+name = "zero-aot-probe"
+version = "0.2.7"
+edition = "2021"
+license = "GPL-2.0-only"
+[lib]
+name = "zero_aot_probe"
+crate-type = ["cdylib"]
+[dependencies]
+zero-gms2-format = { path = "../.." }
+jni = "0.21.1"
+[build-dependencies]
+cc = "1"

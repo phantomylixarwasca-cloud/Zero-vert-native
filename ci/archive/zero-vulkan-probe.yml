@@ -1,0 +1,89 @@
+name: ZERO Vulkan Android GPU Probe APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [native/opengmk-vulkan]
+    paths:
+      - 'native/opengmk-gms2/probe/**'
+      - '.github/workflows/zero-vulkan-probe.yml'
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install SDK and Rust
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          rustup toolchain install 1.99.0 --profile minimal
+          rustup target add --toolchain 1.99.0 aarch64-linux-android
+          if ! cargo +1.99.0 ndk --version | grep -q '3\.5\.4'; then cargo +1.99.0 install cargo-ndk --version 3.5.4 --locked --force; fi
+      - name: Build native ARM64 probe
+        run: |
+          cd native/opengmk-gms2/probe
+          cargo +1.99.0 ndk -t arm64-v8a --platform 29 build --release
+          file target/aarch64-linux-android/release/libzero_vulkan_probe.so | grep 'ARM aarch64'
+          cd aot
+          cargo +1.99.0 ndk -t arm64-v8a --platform 29 build --release
+          file target/aarch64-linux-android/release/libzero_aot_probe.so | grep 'ARM aarch64'
+          toolchain="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          for lib in target/aarch64-linux-android/release/libzero_aot_probe.so ../target/aarch64-linux-android/release/libzero_vulkan_probe.so; do
+            "$toolchain/llvm-readelf" -d "$lib" | grep NEEDED
+            "$toolchain/llvm-readelf" -lW "$lib" | grep LOAD
+            if "$toolchain/llvm-readelf" -d "$lib" | grep -q 'libc++_shared.so'; then echo 'Unexpected unbundled C++ runtime'; exit 1; fi
+          done
+          aotlib=target/aarch64-linux-android/release/libzero_aot_probe.so
+          "$toolchain/llvm-nm" -D --defined-only "$aotlib" | grep Java_com_zero_vulkan_probe_MainActivity_nativeAot
+          "$toolchain/llvm-nm" -D --undefined-only "$aotlib" > aot-undefined.txt
+          if grep -w '__clear_cache' aot-undefined.txt; then
+            echo 'Unresolved cache maintenance dependency'; exit 1
+          fi
+          echo 'AOT ELF: no unresolved __clear_cache symbol'
+      - name: Compile sign and inspect diagnostic APK
+        run: |
+          set -euo pipefail
+          cd native/opengmk-gms2/probe
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          jar="$ANDROID_HOME/platforms/android-35/android.jar"
+          rm -rf build output
+          mkdir -p build/classes build/dex build/lib/arm64-v8a output
+          javac --release 8 -encoding UTF-8 -cp "$jar" -d build/classes $(find java -name '*.java')
+          "$bt/d8" --min-api 29 --lib "$jar" --output build/dex $(find build/classes -name '*.class')
+          "$bt/aapt2" link --manifest AndroidManifest.xml -I "$jar" -o build/unsigned.apk
+          cp build/dex/classes.dex build/
+          cp target/aarch64-linux-android/release/libzero_vulkan_probe.so build/lib/arm64-v8a/
+          cp aot/target/aarch64-linux-android/release/libzero_aot_probe.so build/lib/arm64-v8a/
+          (cd build && zip -0 unsigned.apk classes.dex lib/arm64-v8a/libzero_vulkan_probe.so lib/arm64-v8a/libzero_aot_probe.so)
+          "$bt/zipalign" -f 4 build/unsigned.apk build/aligned.apk
+          keytool -genkeypair -keystore build/test.jks -storepass android -keypass android -alias test -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=ZERO Experimental Probe'
+          "$bt/apksigner" sign --ks build/test.jks --ks-pass pass:android --key-pass pass:android --out output/ZERO-Sievert-Native-0.5.9-arm64.apk build/aligned.apk
+          "$bt/apksigner" verify --verbose output/*.apk
+          "$bt/aapt2" dump badging output/*.apk
+          unzip -l output/*.apk
+          sha256sum output/*.apk
+      - name: Keep signed APK as private workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZERO-Sievert-Native-0.5.9-arm64
+          path: native/opengmk-gms2/probe/output/*.apk
+          retention-days: 7
+          if-no-files-found: error
+      - name: Publish private repository prerelease (no game assets)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="zero-vulkan-probe-0.5.9-${GITHUB_RUN_ID}"
+          gh release create "$tag" native/opengmk-gms2/probe/output/*.apk --target "$GITHUB_SHA" --prerelease --title "ZERO Sievert Native 0.5.9 — terrain + sprites preview" --notes "Static original terrain and sprites via Vulkan; isolated ARM64 tests preserved. No live game state. Import your own game data. No game assets, no libyoyo, no gameplay. Temporary test signing; later builds may require reinstall."
