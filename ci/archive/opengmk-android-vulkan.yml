@@ -1,0 +1,50 @@
+name: OpenGMK Android Vulkan ARM64
+on:
+  workflow_dispatch:
+  push:
+    branches: [native/opengmk-vulkan]
+    paths:
+      - 'native/opengmk-gms2/android/**'
+      - '.github/workflows/opengmk-android-vulkan.yml'
+permissions:
+  contents: read
+env:
+  NDK_VERSION: '27.2.12479018'
+  RUST_VERSION: '1.99.0'
+jobs:
+  android-native-library:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch exact engine revision and apply ZERO policy
+        run: |
+          set -euo pipefail
+          git clone --no-checkout https://github.com/Klisee/Reloaded-OpenGMK.git "$RUNNER_TEMP/upstream"
+          git -C "$RUNNER_TEMP/upstream" checkout --detach c172c32f5cc9f6165a6619683b0ee2875168174a
+          python3 native/opengmk-gms2/android/patch_engine.py "$RUNNER_TEMP/upstream" "$GITHUB_WORKSPACE/native/opengmk-gms2"
+      - name: Install Android NDK
+        run: |
+          set -euo pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;${NDK_VERSION}"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+      - name: Install pinned Rust and cargo-ndk
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup target add --toolchain "$RUST_VERSION" aarch64-linux-android
+          cargo +"$RUST_VERSION" install cargo-ndk --version 3.5.4 --locked
+      - name: Compile OpenGMK with wgpu for Android ARM64
+        run: |
+          cd "$RUNNER_TEMP/upstream/engine/src/OpenGMK"
+          cargo +"$RUST_VERSION" ndk -t arm64-v8a --platform 29 build -p gm8emulator --release --features backend-wgpu
+      - name: Verify native binary and report
+        run: |
+          set -euo pipefail
+          so="$RUNNER_TEMP/upstream/engine/src/OpenGMK/target/aarch64-linux-android/release/libgm8emulator.so"
+          test -s "$so"
+          file "$so" | grep 'ARM aarch64'
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h "$so"
+          sha256sum "$so"
+          echo 'Android ARM64 engine compiled. Vulkan-only selection patched; actual GPU execution and GMS2 game integration are NOT tested.' >> "$GITHUB_STEP_SUMMARY"
