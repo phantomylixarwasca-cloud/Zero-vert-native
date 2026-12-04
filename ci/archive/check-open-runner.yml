@@ -1,0 +1,104 @@
+name: Diagnose alternate runner initialization
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/check-open-runner.yml']
+permissions:
+  contents: read
+jobs:
+  compatibility:
+    if: ${{ github.event.repository.private == true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Build pinned open-source runner
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y libsdl2-dev libgl1-mesa-dev libbz2-dev cmake ninja-build xvfb xauth libgl1-mesa-dri
+          git clone https://github.com/KliffDesaix/gmrunner.git gmrunner
+          git -C gmrunner checkout 4094404046e5824584c8ba171024bc9d268697d8
+          # Log the exact reason and completed step count; do not change engine behavior.
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('gmrunner/src/runtime/lib/Core.cpp')
+          s=p.read_text()
+          old='    rt.log("[show_error] %s", ARG(0).toString().c_str());'
+          assert s.count(old)==1
+          s=s.replace(old,'    rt.log("[show_error] fatal=%d message=%s", int(B(1)), ARG(0).toString().c_str());')
+          p.write_text(s)
+          p=Path('gmrunner/src/platform/sdl/Main.cpp')
+          s=p.read_text()
+          old='    dev.finish(opt);'
+          assert s.count(old)==1
+          s=s.replace(old,'    fprintf(stderr, "[diagnostic] completed steps=%ld ended=%d quit=%d\\n", frame, int(rt->gameEnded), int(quit));\n'+old)
+          p.write_text(s)
+          PY
+          cmake -S gmrunner -B gmrunner/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build gmrunner/build --parallel 2
+      - name: Inspect user's reference locally on private runner
+        run: |
+          set -euo pipefail
+          python3 -m pip install gdown==5.2.0
+          python3 -m gdown "${PRIVATE_REFERENCE_ID:?}" -O reference.apk --quiet
+          test "$(stat -c %s reference.apk)" = 535627228
+          mkdir -p test-game report
+          python3 - <<'PY'
+          import zipfile,shutil,hashlib,pathlib
+          with zipfile.ZipFile('reference.apk') as z, z.open('assets/game.droid') as src, open('test-game/data.win','wb') as dst:
+              shutil.copyfileobj(src,dst)
+          # Copy additional game resources only into the temporary private test directory.
+          with zipfile.ZipFile('reference.apk') as z:
+              root=pathlib.Path('test-game').resolve()
+              for entry in z.infolist():
+                  if not entry.filename.startswith('assets/') or entry.is_dir(): continue
+                  rel=entry.filename[len('assets/'):]
+                  if rel in ('game.droid','data.win','game.unx'): continue
+                  target=(root/rel).resolve()
+                  if not target.is_relative_to(root): continue
+                  target.parent.mkdir(parents=True,exist_ok=True)
+                  with z.open(entry) as src,target.open('wb') as dst: shutil.copyfileobj(src,dst)
+          with open('test-game/data.win','rb') as f:
+              assert hashlib.file_digest(f,'sha256').hexdigest()=='a3c80dd8a2852e7364804132985fc007dcc1c334ad75dfacba2ab488d8c3d9b5'
+          PY
+          set +e
+          timeout 180 gmrunner/build/gmrunner test-game --check > report/compatibility.txt 2>&1
+          check_status=$?
+          timeout 180 gmrunner/build/gmdump test-game/data.win verify > report/verify.txt 2>&1
+          verify_status=$?
+          set -e
+          printf 'check exit: %s\nverify exit: %s\n' "$check_status" "$verify_status"
+          cat report/compatibility.txt
+          tail -100 report/verify.txt
+          test "$check_status" = 0
+          test "$verify_status" = 0
+      - name: Test initial game steps, isolated temporary saves
+        run: |
+          set -euo pipefail
+          export SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1
+          mkdir -p /tmp/zero-test-home /tmp/zero-test-data
+          export HOME=/tmp/zero-test-home XDG_DATA_HOME=/tmp/zero-test-data
+          for script in gml_GlobalScript___uiClassRoot 'gml_Script_anon@805@__uiInitEnvironment@__uiInitEnvironment' 'gml_Script_anon@376@__uiInitEnvironment@__uiInitEnvironment'; do
+            gmrunner/build/gmdump test-game/data.win code "$script" > "report/${script}.txt" 2>&1 || true
+          done
+          set +e
+          GMR_TRACE_CALL=show_error,game_end timeout 120 gmrunner/build/gmrunner test-game --headless --frames 300 --trace --stats > report/headless.txt 2>&1
+          logic=$?
+          timeout 180 xvfb-run -a -s "-screen 0 1280x720x24" gmrunner/build/gmrunner test-game --hidden --frames 300 --trace --stats --screenshot 1,60,300 --sheet report/startup.png > report/graphics.txt 2>&1
+          graphics=$?
+          set -e
+          printf 'Headless exit: %s\nGraphics exit: %s\n' "$logic" "$graphics" | tee report/startup-status.txt
+          tail -100 report/headless.txt
+          tail -100 report/graphics.txt
+          grep -hE 'fatal=|completed steps=|\[room\]|calling a value that is not a function' report/headless.txt report/graphics.txt || true
+          for f in report/gml_*.txt; do echo "==== $f ===="; head -180 "$f"; done
+          test "$logic" = 0
+          test "$graphics" = 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: open-runner-compatibility
+          path: report/
+          if-no-files-found: warn
+          retention-days: 7

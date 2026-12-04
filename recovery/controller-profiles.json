@@ -1,0 +1,93 @@
+{
+  "version": "0.2.0-controller-rework",
+  "touchXbox": {
+    "leftStick": "move",
+    "leftStickClick": "sprint",
+    "rightStick": "aim_or_radial_highlight",
+    "rightStickClick": "cycle_fire_or_radial_confirm",
+    "A": "interact_talk",
+    "B": "unjam_or_headset",
+    "X": "reload",
+    "Y": {
+      "press": "swap_weapon",
+      "hold": "ammo_list"
+    },
+    "LT": "hold_focus_aim",
+    "RT": "shoot",
+    "LB": "hold_radial_menu",
+    "RB": "throw_bolt",
+    "view": "inventory",
+    "menu": "pause",
+    "dpad": {
+      "up": "next_interaction",
+      "down": "previous_interaction",
+      "left": "toggle_player_device",
+      "right": "toggle_device_map",
+      "radial": "submenu_select"
+    },
+    "home": "platform_action"
+  },
+  "bluetoothPlayStation": {
+    "source": "2893213026_controller_config.vdf revision 74; active groups only",
+    "cross": {
+      "press": "Y",
+      "hold": "G"
+    },
+    "circle": {
+      "press": "T",
+      "hold": "L"
+    },
+    "square": {
+      "press": "R",
+      "hold": "B"
+    },
+    "triangle": {
+      "press": "F",
+      "hold": "SPACE"
+    },
+    "L1": {
+      "press": "DOWN_ARROW",
+      "hold": "SCROLL_DOWN"
+    },
+    "R1": {
+      "press": "UP_ARROW",
+      "hold": "SCROLL_UP"
+    },
+    "L2": "MOUSE_RIGHT",
+    "R2": "MOUSE_LEFT",
+    "leftStick": "WASD",
+    "L3": "LEFT_SHIFT",
+    "rightStick": "JOYSTICK_MOUSE",
+    "R3": [
+      "LEFT_CONTROL",
+      "MOUSE_LEFT"
+    ],
+    "dpad": {
+      "up": {
+        "press": "1",
+        "hold": "2"
+      },
+      "down": {
+        "press": "4",
+        "hold": "7"
+      },
+      "left": {
+        "press": "3",
+        "hold": "6"
+      },
+      "right": {
+        "press": "5",
+        "hold": "8"
+      }
+    },
+    "shareCreate": "J",
+    "options": "ESCAPE",
+    "touchpadLeft": "M",
+    "touchpadRight": {
+      "press": "TAB",
+      "hold": "N"
+    },
+    "capture": "SCREENSHOT",
+    "notes": "PS5 uses same logical profile; Android touchpad region support and screenshot action need device verification. No Steam dependency."
+  }
+}

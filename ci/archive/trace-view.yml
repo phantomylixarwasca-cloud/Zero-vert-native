@@ -1,0 +1,51 @@
+name: Inspect native directional hat input
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/trace-view.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  trace:
+    if: ${{ github.event.repository.private == true }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ZERO-Sievert-touch-HUD-source
+          run-id: '45561378786'
+          github-token: ${{ github.token }}
+          path: recovered
+      - name: Inspect gamepad event forwarding and touch action
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          for p in Path('recovered').rglob('*.smali'):
+              if ('ControllerBridge$' in p.name or 'TouchOverlay$' in p.name or p.name=='ControllerMapping.smali' or p.name=='ControlLayout$Definition.smali'):
+                  s=p.read_text()
+                  if '->onGPNative' in s or '->button(IZ)V' in s or p.name in ('ControllerMapping.smali','ControlLayout$Definition.smali'):
+                      print('====',p.name,'====')
+                      print(s)
+          PY
+      - name: Inspect reference native runner Java gamepad implementation
+        run: |
+          python3 -m pip install gdown==5.2.0
+          python3 -m gdown "${PRIVATE_REFERENCE_ID:?}" -O reference.apk --quiet
+          echo '1b9a1c8620da20b37824b0a98e72635d88be311a943506c82368e118e5578a4a  reference.apk' | sha256sum -c -
+          curl -fL --retry 3 https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar -o apktool.jar
+          java -jar apktool.jar d -r -f -o decoded reference.apk
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          for p in Path('decoded').rglob('*.smali'):
+              if 'zerosievert/test' in str(p):
+                  continue
+              s=p.read_text(errors='replace')
+              if p.name in ('RunnerJNILib.smali','GamepadHandler_API12.smali','GamepadHandler_API19.smali'):
+                  print('====',p,'====')
+                  for m in re.finditer(r'(?ms)^\.method .*?^\.end method',s):
+                      if re.search(r'onGP(?:NativeHat|NativeAxis|KeyDown|KeyUp|DeviceAdded)|Hat',m.group()):
+                          print(m.group()[:15000])
+          PY
