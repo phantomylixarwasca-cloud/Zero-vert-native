@@ -1,0 +1,64 @@
+name: Inspect working APK 0.1.9
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/recover-reference.yml'
+      - 'recovery/**'
+permissions:
+  contents: read
+jobs:
+  inspect:
+    if: ${{ github.event.repository.private == true }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Download user-provided reference
+        run: |
+          python3 -m pip install gdown==5.2.0
+          python3 -m gdown "${PRIVATE_REFERENCE_ID:?}" -O reference.apk --quiet
+          test "$(stat -c %s reference.apk)" = 535627228
+      - name: Inspect archive and hash native libraries
+        run: python3 recovery/inspect_apk.py
+      - name: Install Android inspection tools
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Inspect manifest and signature
+        run: |
+          sdkmanager 'build-tools;35.0.0'
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging reference.apk > recovery-report/badging.txt
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs reference.apk > recovery-report/signature.txt
+          cat recovery-report/badging.txt | head -30
+      - name: Recover Android application structure
+        run: |
+          curl --fail --location --retry 3 -o apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar
+          java -jar apktool.jar d -f -o decoded reference.apk
+          cp decoded/AndroidManifest.xml recovery-report/
+          cp decoded/apktool.yml recovery-report/
+          find decoded -type f -name '*.smali' | sort > recovery-report/classes.txt
+          grep -E '/(zerosievert|RunnerActivity|RunnerApplication|RunnerJNILib)' recovery-report/classes.txt | head -100 || true
+          mkdir -p recovery-report/app-code
+          for folder in decoded/smali*/com/zerosievert; do
+            if [ -d "$folder" ]; then
+              dest="recovery-report/app-code/$(basename "$(dirname "$(dirname "$folder")")")"
+              mkdir -p "$dest"
+              cp -R "$folder" "$dest/"
+            fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: working-apk-recovery-report
+          path: recovery-report/
+          if-no-files-found: error
+          retention-days: 7
