@@ -14,6 +14,8 @@ pub struct Resolution{
     pub argument_counts:BTreeSet<usize>,
     pub argument_arrays:BTreeSet<usize>,
     pub builtin_arguments:BTreeMap<usize,usize>,pub builtin_argument_counts:BTreeSet<usize>,
+    pub try_hooks:BTreeSet<usize>,
+    pub try_unhooks:BTreeSet<usize>,
     pub set_static_functions:BTreeSet<usize>,
     pub builtin_state:BTreeMap<usize,u8>,
     pub builtin_categories:BTreeMap<&'static str,usize>,
@@ -111,13 +113,19 @@ pub fn resolve(form:&Form,r:&mut(impl Read+Seek))->io::Result<Resolution>{
     res.argument_scope_symbols=ids.len();
     let end=form.chunk(b"STRG").ok_or_else(||invalid("STRG missing"))?.offset+u64::from(form.chunk(b"STRG").unwrap().len);
     for sym in res.symbols.iter().filter(|s|s.kind==Kind::Function){
-        const SET_STATIC:&[u8]=b"@@SetStatic@@";
         r.seek(SeekFrom::Start(sym.name_address-4))?;
         let len=u64::from(u32le(r)?);
         if sym.name_address+len+1>end{return Err(invalid("function name out of bounds"))}
-        if len==SET_STATIC.len() as u64{
-            let mut name=[0u8;SET_STATIC.len()];r.read_exact(&mut name)?;
-            if name.as_slice()==SET_STATIC{res.set_static_functions.insert(sym.id);}
+        if len<=16{
+            let mut bytes=[0u8;16];
+            let name=&mut bytes[..len as usize];
+            r.read_exact(name)?;
+            match &*name{
+                b"@@SetStatic@@"=>{res.set_static_functions.insert(sym.id);},
+                b"@@try_hook@@"=>{res.try_hooks.insert(sym.id);},
+                b"@@try_unhook@@"=>{res.try_unhooks.insert(sym.id);},
+                _=>{}
+            }
         }
     }
     for id in ids{

@@ -150,6 +150,28 @@ fn targets(op:&Op,next:usize)->io::Result<Vec<usize>>{
     Ok(match op{Op::Return(_)|Op::Exit(_)=>vec![],Op::Branch{kind:Branch::Always,target}=>vec![p(*target)?],
         Op::Branch{kind:Branch::True|Branch::False|Branch::EnterContext|Branch::LeaveContext,target}=>vec![p(*target)?,next],_=>vec![next]})
 }
+// Recognize the forward, straight-line success path of a try/catch. Calls in
+// its body still propagate all runtime failures until exception values exist.
+fn simple_try(nodes:&BTreeMap<usize,(Op,usize)>,pc:usize,symbols:&Resolution)->Option<(usize,usize)>{
+    let mut prefix=nodes.range(..pc).rev().map(|(_,node)|&node.0);
+    let mut address=||{
+        if !matches!(prefix.next()?,Op::Convert{to:Ty::Variant,..}){return None;}
+        match prefix.next()?{Op::Constant(Literal::I32(n))=>usize::try_from(*n).ok(),_=>None}
+    };
+    let catch=address()?;
+    let end=address()?;
+    if !(pc<catch&&catch<end&&nodes.contains_key(&catch)){return None;}
+    if !matches!(&nodes.get(&end)?.0,Op::Call{symbol,args:0,..} if symbols.try_unhooks.contains(symbol)){return None;}
+    for (_, (op,next)) in nodes.range((std::ops::Bound::Excluded(pc),std::ops::Bound::Excluded(catch))){
+        match op{
+            Op::Branch{kind:Branch::Always,target} if *next==catch&&usize::try_from(*target).ok()==Some(end)=>return Some((catch,end)),
+            Op::Constant(_)|Op::Convert{..}|Op::Drop(_)|Op::Extended{id:-11,..}=>{},
+            Op::Call{symbol,..} if !symbols.try_hooks.contains(symbol)&&!symbols.try_unhooks.contains(symbol)=>{},
+            _=>return None
+        }
+    }
+    None
+}
 pub fn emit(ins:&[Instruction],base:u64,symbols:&Resolution,name:&str)->io::Result<String>{
     emit_at(ins,base,symbols,name,0,&BTreeSet::from([0])).map(|x|x.0)
 }
@@ -211,7 +233,14 @@ pub fn emit_at(ins:&[Instruction],base:u64,symbols:&Resolution,name:&str,entry:u
         }
     }
     if exits==0{return Err(invalid("no reachable return"));}
-    let mut s=format!("int {name}(ZContext *ctx,ZValue *out) {{\n    ZValue v[{}]; int truth;\n    goto L{entry};\n",max_depth.max(1));
+    let mut protected=BTreeMap::new();
+    for (&pc,&depth) in &depths{
+        if depth==2&&matches!(nodes.get(&pc),Some((Op::Call{symbol,args:2,..},_)) if symbols.try_hooks.contains(symbol)){
+            if let Some(region)=simple_try(&nodes,pc,symbols){protected.insert(pc,region);}
+        }
+    }
+    let try_state=if protected.is_empty(){""}else{" size_t active_try=SIZE_MAX;"};
+    let mut s=format!("int {name}(ZContext *ctx,ZValue *out) {{\n    ZValue v[{}]; int truth;{try_state}\n    goto L{entry};\n",max_depth.max(1));
     for (&pc,&d) in &depths{
         if pc==stream_end{
             writeln!(s,"L{pc}:;\n    *out=z_undefined();return 1;").unwrap();
@@ -287,6 +316,15 @@ pub fn emit_at(ins:&[Instruction],base:u64,symbols:&Resolution,name:&str,entry:u
                 writeln!(s,"    if(!z_call_dynamic(ctx,v[{}],v[{}],&v[{start}],{n},&v[{start}]))return 0;",d-2,d-1).unwrap();
             },
             Op::Call{symbol,args:0,..} if symbols.set_static_functions.contains(symbol)=>s.push_str("    if(!z_ctor_set_static(ctx))return 0;\n"),
+            Op::Call{..} if protected.contains_key(&pc)=>{
+                let (catch,end)=protected[&pc];
+                writeln!(s,"    if(active_try!=SIZE_MAX||v[0].tag!=Z_I32||v[0].v.i!={end}||v[1].tag!=Z_I32||v[1].v.i!={catch})return z_fail(ctx,Z_ERR_FRAME);").unwrap();
+                writeln!(s,"    active_try={end};v[0]=z_undefined();").unwrap();
+            },
+            Op::Call{args:0,..} if protected.values().any(|&(_,end)|end==pc)=>{
+                writeln!(s,"    if(active_try!={pc})return z_fail(ctx,Z_ERR_FRAME);").unwrap();
+                writeln!(s,"    active_try=SIZE_MAX;v[{d}]=z_undefined();").unwrap();
+            },
             Op::Call{symbol,args,..}=>{
                 let n=*args as usize;let start=d-n;
                 // GML direct calls pop arg0 first. The helper reverses stack order.
