@@ -19,7 +19,8 @@ typedef struct {
 
 static inline int z_instance_host_create_depth(ZContext *ctx,double x,double y,
                                                 double depth,uint32_t object,ZValue *out){
-    if(!ctx||!out||!ctx->instance_host)return z_fail(ctx,Z_ERR_SCOPE);
+    if(!ctx||!out)return 0;
+    if(!ctx->instance_host)return z_fail(ctx,Z_ERR_SCOPE);
     ZInstanceHost *host=(ZInstanceHost *)ctx->instance_host;
     if(!host->registry||ctx->instance_registry!=host->registry||
        !host->events||!host->receivers||!host->builtin_instances||
