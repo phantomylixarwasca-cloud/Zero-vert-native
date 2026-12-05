@@ -43,6 +43,7 @@ fn binding(name:&[u8])->Option<Builtin>{
         b"array_resize"=>("z_builtin_array_resize",2,2),
         b"array_delete"=>("z_builtin_array_delete",3,3),
         b"array_insert"=>("z_builtin_array_insert",3,64),
+        b"instance_create_depth"=>("z_builtin_instance_create_depth",4,4),
         b"instance_activate_object"=>("z_builtin_instance_activate_object",1,1),
         b"instance_exists"=>("z_builtin_instance_exists",1,1),
         b"instance_number"=>("z_builtin_instance_number",1,1),
@@ -178,5 +179,7 @@ pub fn resolve(form:&Form,r:&mut(impl Read+Seek),entries:&[CodeEntry],sym:&Resol
         assert!(!binding(b"lengthdir_x").unwrap().accepts(1));
         assert!(binding(b"variable_instance_exists").unwrap().accepts(2));
         assert!(!binding(b"variable_instance_exists").unwrap().accepts(1));
+        assert!(binding(b"instance_create_depth").unwrap().accepts(4));
+        assert!(!binding(b"instance_create_depth").unwrap().accepts(3));
     }
 }
