@@ -57,12 +57,14 @@ typedef struct {
 struct ZEventRuntime;
 typedef struct ZContext ZContext;
 typedef int (*ZNativeCall)(ZContext *,const ZValue *,size_t,ZValue *);
+typedef int (*ZInstanceCreateDepth)(ZContext *,double,double,double,uint32_t,ZValue *);
 struct ZContext {
     ZValue *local; size_t local_count; ZValue *global; size_t global_count;
     ZValue *self; size_t self_count; ZValue *other; size_t other_count;
     const ZValue *args; size_t arg_count;
     const ZReceiver *receivers; size_t receiver_count; uint32_t self_id,other_id;
     ZInstanceRegistry *instance_registry; ZWithRuntime *with_runtime;
+    ZInstanceCreateDepth create_depth; /* Host-owned allocation and immediate Create dispatch. */
     const int32_t *object_parents; size_t object_count; size_t with_base_depth;
     unsigned *error; /* First failure, shared by nested calls. */
     const ZNativeCall *functions; size_t function_count;
