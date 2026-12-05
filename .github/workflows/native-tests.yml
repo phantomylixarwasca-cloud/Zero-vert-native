@@ -2,7 +2,7 @@ name: Native startup tests
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, feature/instance-create-depth-host]
     paths:
       - 'native/opengmk-gms2/**'
       - '.github/workflows/native-tests.yml'
