@@ -1,0 +1,73 @@
+name: Native first-room integration
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/instance-create-depth-host]
+    paths:
+      - '.github/workflows/native-first-room.yml'
+      - 'native/opengmk-gms2/**'
+permissions:
+  contents: read
+jobs:
+  original-first-room:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PRIVATE_REFERENCE_ID: ${{ secrets.PRIVATE_REFERENCE_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install private game-data downloader
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --disable-pip-version-check gdown==5.2.0
+      - name: Retrieve the user's private reference APK and extract data.win
+        run: |
+          set -euo pipefail
+          test -n "$PRIVATE_REFERENCE_ID" || { echo "Missing PRIVATE_REFERENCE_ID repository secret"; exit 2; }
+          dir="$RUNNER_TEMP/zero-first-room"
+          mkdir -m 700 -p "$dir"
+          "$RUNNER_TEMP/venv/bin/python" -m gdown "$PRIVATE_REFERENCE_ID" -O "$dir/reference.apk" --quiet
+          python3 - "$dir" <<'PY'
+          import sys, zipfile, pathlib, hashlib, shutil
+          root=pathlib.Path(sys.argv[1])
+          with zipfile.ZipFile(root/'reference.apk') as z:
+              with z.open('assets/game.droid') as src, (root/'data.win').open('wb') as dst:
+                  shutil.copyfileobj(src,dst)
+          with (root/'data.win').open('rb') as f:
+              digest=hashlib.file_digest(f,'sha256').hexdigest()
+          expected='a3c80dd8a2852e7364804132985fc007dcc1c334ad75dfacba2ab488d8c3d9b5'
+          print('Original data.win SHA256:',digest)
+          if digest!=expected:
+              raise SystemExit('The reference game data does not match the known first-room fixture')
+          PY
+      - name: Generate the original-room native diagnostic
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/zero-first-room"
+          cargo run --release --manifest-path native/opengmk-gms2/Cargo.toml --example emit_private_linked -- "$dir/data.win" "$dir/generated.c" > "$dir/report"
+          grep -E 'first-room event blocker|first-room external callable|private GEN8 startup|private context-aware event closure' "$dir/report" || true
+      - name: Compile the generated original-room diagnostic
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/zero-first-room"
+          gcc -O0 -std=c11 -w -I native/opengmk-gms2/runtime "$dir/generated.c" -lm -o "$dir/first-room"
+          mkdir -m 700 "$dir/saves"
+      - name: Execute original first-room Create and Step diagnostics
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          dir="$RUNNER_TEMP/zero-first-room"
+          timeout 90s "$dir/first-room" "$dir/data.win" "$dir/saves/" 2>&1 | tee "$dir/trace"
+          status=${PIPESTATUS[0]}
+          echo "Original first-room diagnostic exit code: $status"
+          echo "The trace is diagnostic only; it is not a gameplay or APK validation."
+      - name: Publish diagnostic logs only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zero-sievert-first-room-diagnostic
+          path: |
+            ${{ runner.temp }}/zero-first-room/report
+            ${{ runner.temp }}/zero-first-room/trace
+          if-no-files-found: ignore
+          retention-days: 3
