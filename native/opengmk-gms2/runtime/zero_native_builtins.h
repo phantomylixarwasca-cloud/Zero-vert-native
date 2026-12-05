@@ -345,6 +345,20 @@ static inline int z_query_instances(ZContext *c,ZValue target,size_t ordinal,siz
     }
     return 1;
 }
+/* GameMaker argument order: x, y, depth, object asset. Allocation, receiver
+ * storage and immediate Create-event dispatch belong to the platform host. */
+static inline int z_builtin_instance_create_depth(ZContext *c,const ZValue *a,size_t n,ZValue *out){
+    if(!a||n!=4)return z_fail(c,Z_ERR_CALL);
+    if(!c->create_depth)return z_fail(c,Z_ERR_SCOPE);
+    if(a[3].tag!=Z_ASSET||(a[3].v.str>>24)!=0)return z_fail(c,Z_ERR_VALUE);
+    if(!c->object_parents||!c->object_count)return z_fail(c,Z_ERR_SCOPE);
+    uint32_t object=a[3].v.str&UINT32_C(0x00ffffff);
+    if(object>=c->object_count)return z_fail(c,Z_ERR_VALUE);
+    double x,y,depth;
+    if(!z_number(a[0],&x)||!z_number(a[1],&y)||!z_number(a[2],&depth)||
+       !isfinite(x)||!isfinite(y)||!isfinite(depth))return z_fail(c,Z_ERR_VALUE);
+    return c->create_depth(c,x,y,depth,object,out);
+}
 static inline int z_builtin_instance_activate_object(ZContext *c,const ZValue *a,size_t n,ZValue *out){
     if(!a||n!=1)return z_fail(c,Z_ERR_CALL);
     ZInstanceRegistry *r=c->instance_registry;
