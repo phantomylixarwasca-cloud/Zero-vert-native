@@ -8,7 +8,7 @@ static int fail_create;
 
 static int create_action(ZContext *ctx,const ZValue *args,size_t n,ZValue *out){
     (void)args;
-    if(n||!ctx||ctx->self_id!=100002+create_calls-1||ctx->other_id!=100001)return 0;
+    if(n||!ctx||ctx->self_id!=100002+create_calls||ctx->other_id!=100001)return 0;
     ZReceiver *receiver=(ZReceiver *)z_find_receiver(ctx,ctx->self_id);
     if(!receiver||!receiver->slots||receiver->count<2)return 0;
     receiver->slots[0]=z_i32(77);
@@ -28,8 +28,8 @@ int main(void){
     ZInstanceRegistry registry={0};
     if(!z_instances_init(&registry,registry_slots,registry_order,16,2))return 1;
 
-    ZValue state[CAP][SLOTS]={{0}};
-    unsigned char present[CAP][SLOTS]={{0}};
+    ZValue state[CAP*SLOTS]={0};
+    unsigned char present[CAP*SLOTS]={0};
     ZReceiver receivers[CAP]={{0}};
     ZBuiltinInstance builtins[CAP]={{0}};
     receivers[0]=(ZReceiver){.id=100001,.slots=state[0],.count=SLOTS,
@@ -37,19 +37,19 @@ int main(void){
     builtins[0]=(ZBuiltinInstance){.id=100001,.object=0,.x=1,.y=2,.depth=0,
         .sprite=-1,.image_speed=1,.scale_x=1,.scale_y=1,.visible=1,.has_visual=1};
     if(!z_instances_add(&registry,(ZInstance){.id=100001,.object=0,.x=1,.y=2,
-                                              .depth=0,.state=state[0]}))return 2;
+                                              .depth=0,.state=state}))return 2;
 
     ZNativeCall actions[]={create_action};
     ZEvent create_event={.owner=1,.kind=0,.subtype=0,.first=0,.count=1};
     ZEventRuntime events={.parents=parents,.object_count=2,.events=&create_event,
                           .event_count=1,.actions=actions,.action_count=1};
-    ZContext ctx={.self=state[0],.self_count=SLOTS,.self_id=100001,
+    ZContext ctx={.self=state,.self_count=SLOTS,.self_id=100001,
         .instance_registry=&registry,.object_parents=parents,.object_count=2,
         .receivers=receivers,.receiver_count=1,.builtin_instances=builtins,
         .builtin_instance_count=1,.event_runtime=&events};
     ZInstanceHost host={0};
     if(!z_instance_host_bind(&host,&ctx,&events,receivers,builtins,
-                             &state[0][0],&present[0][0],CAP,SLOTS))return 3;
+                             state,present,CAP,SLOTS))return 3;
 
     ZValue args[4]={{.tag=Z_REAL,.v.d=12.5},{.tag=Z_I32,.v.i=-4},
                     {.tag=Z_REAL,.v.d=100.0},z_asset(1)};
