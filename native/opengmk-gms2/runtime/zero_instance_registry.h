@@ -7,7 +7,7 @@
 #include <stdint.h>
 typedef struct {
     uint32_t id,object;
-    double x,y;
+    double x,y,depth;
     float scale_x,scale_y,rotation,image_speed;
     int32_t image_index;
     uint32_t color;
