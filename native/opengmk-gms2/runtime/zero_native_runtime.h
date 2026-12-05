@@ -47,7 +47,7 @@ typedef struct {size_t length;char bytes[Z_STRING_BYTES];} ZOwnedString;
 typedef struct {size_t used;ZOwnedString strings[Z_STRING_CAP];} ZStringArena;
 typedef int (*ZLiteralLookup)(void *,uint32_t,const char **,size_t *);
 /* Read-only snapshot, keyed by receiver identity. No fabricated defaults. */
-typedef struct {uint32_t id,object;double x,y;int32_t sprite;double image_index,image_speed,scale_x,scale_y,angle;unsigned visible,has_visual;} ZBuiltinInstance;
+typedef struct {uint32_t id,object;double x,y,depth;int32_t sprite;double image_index,image_speed,scale_x,scale_y,angle;unsigned visible,has_visual;} ZBuiltinInstance;
 typedef struct {uint32_t id,width,height,speed;} ZBuiltinRoom;
 typedef FILE *(*ZTextOpen)(const char *root,const char *path,size_t length);
 typedef struct {
@@ -65,6 +65,7 @@ struct ZContext {
     const ZReceiver *receivers; size_t receiver_count; uint32_t self_id,other_id;
     ZInstanceRegistry *instance_registry; ZWithRuntime *with_runtime;
     ZInstanceCreateDepth create_depth; /* Host-owned allocation and immediate Create dispatch. */
+    void *instance_host; /* Optional platform-owned dynamic instance allocator. */
     const int32_t *object_parents; size_t object_count; size_t with_base_depth;
     unsigned *error; /* First failure, shared by nested calls. */
     const ZNativeCall *functions; size_t function_count;
