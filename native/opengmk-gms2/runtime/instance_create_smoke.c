@@ -32,8 +32,8 @@ int main(void){
     unsigned char present[CAP*SLOTS]={0};
     ZReceiver receivers[CAP]={{0}};
     ZBuiltinInstance builtins[CAP]={{0}};
-    receivers[0]=(ZReceiver){.id=100001,.slots=state[0],.count=SLOTS,
-                             .present=present[0],.present_count=SLOTS};
+    receivers[0]=(ZReceiver){.id=100001,.slots=state,.count=SLOTS,
+                             .present=present,.present_count=SLOTS};
     builtins[0]=(ZBuiltinInstance){.id=100001,.object=0,.x=1,.y=2,.depth=0,
         .sprite=-1,.image_speed=1,.scale_x=1,.scale_y=1,.visible=1,.has_visual=1};
     if(!z_instances_add(&registry,(ZInstance){.id=100001,.object=0,.x=1,.y=2,
