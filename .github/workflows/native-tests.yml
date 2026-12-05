@@ -27,6 +27,8 @@ jobs:
           "$RUNNER_TEMP/method-test"
           cc -std=c11 -Wall -Wextra -Werror activation_smoke.c -lm -o "$RUNNER_TEMP/activation-test"
           "$RUNNER_TEMP/activation-test"
+          cc -std=c11 -Wall -Wextra -Werror instance_create_smoke.c -lm -o "$RUNNER_TEMP/instance-create-test"
+          "$RUNNER_TEMP/instance-create-test"
       - name: Build offline first-room diagnostic
         run: cargo build --release --manifest-path native/opengmk-gms2/Cargo.toml --example emit_private_linked
       - uses: actions/upload-artifact@v4
