@@ -374,6 +374,25 @@ pub fn audit(form:&Form,r:&mut(impl Read+Seek),symbols:&Resolution)->io::Result<
 #[cfg(test)]mod tests{
     use super::*;use crate::symbols::{Reference,Kind};
     fn read(w:&[u32])->Vec<Instruction>{bytecode::decode(&w.iter().flat_map(|v|v.to_le_bytes()).collect::<Vec<_>>()).unwrap()}
+    #[test]fn simple_try_requires_the_matching_cleanup_and_a_straight_success_path(){
+        let mut symbols=Resolution::default();
+        symbols.try_unhooks.insert(19);
+        let cv=Op::Convert{from:Ty::Int,to:Ty::Variant};
+        let call=|symbol,args|Op::Call{symbol,args,result:Ty::Variant};
+        let mut nodes=BTreeMap::from([
+            (0,(Op::Constant(Literal::I32(60)),8)),(8,(cv.clone(),12)),
+            (12,(Op::Constant(Literal::I32(52)),20)),(20,(cv,24)),
+            (24,(call(18,2),32)),(32,(Op::Drop(Ty::Variant),36)),
+            (36,(call(42,0),44)),(44,(Op::Drop(Ty::Variant),48)),(48,(Op::Branch{kind:Branch::Always,target:60},52)),
+            (52,(call(19,0),60)),(60,(call(19,0),68)),
+        ]);
+        assert_eq!(simple_try(&nodes,24,&symbols),Some((52,60)));
+        nodes.insert(36,(Op::Branch{kind:Branch::True,target:48},44));
+        assert_eq!(simple_try(&nodes,24,&symbols),None);
+        nodes.insert(36,(call(42,0),44));
+        nodes.insert(60,(call(20,0),68));
+        assert_eq!(simple_try(&nodes,24,&symbols),None);
+    }
     #[test]fn constructor_set_static_has_no_stack_result(){
         let code=read(&[0xd9020000,0,0x9d020000]);
         let mut symbols=Resolution::default();
