@@ -1,11 +1,6 @@
 name: Native first-room integration
 on:
   workflow_dispatch:
-  push:
-    branches: [feature/instance-create-depth-host]
-    paths:
-      - '.github/workflows/native-first-room.yml'
-      - 'native/opengmk-gms2/**'
 permissions:
   contents: read
 jobs:
