@@ -374,13 +374,13 @@ fn main()->io::Result<()>{
     let mut local_slots=BTreeMap::new();
     for v in &sym.symbols{
         if v.kind==symbols::Kind::Variable&&v.scope==Some(-7)&&v.variable_id.is_some_and(|id|id>=0){
-            local_slots.entry((v.name_address,v.variable_id)).and_modify(|slot|*slot=None).or_insert(Some(v.id));
+            local_slots.entry((v.name_address,v.variable_id)).or_insert(v.id);
         }
     }
     writeln!(out,"static const size_t local_aliases[SLOTS]={{0,")?;
     for v in &sym.symbols{
-        if v.kind==symbols::Kind::Variable&&v.scope==Some(-1){
-            if let Some(Some(slot))=local_slots.get(&(v.name_address,v.variable_id)){
+        if v.kind==symbols::Kind::Variable&&matches!(v.scope,Some(-1|-7)){
+            if let Some(slot)=local_slots.get(&(v.name_address,v.variable_id)){
                 writeln!(out,"[{}]={},",v.id,slot+1)?;
             }
         }
