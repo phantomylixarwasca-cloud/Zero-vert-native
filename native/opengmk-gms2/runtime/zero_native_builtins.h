@@ -237,6 +237,17 @@ Z_TYPE_PRED(is_int32,Z_I32)
 Z_TYPE_PRED(is_int64,Z_I64)
 #undef Z_TYPE_PRED
 /* Numeric-to-string subset. Non-numeric compound values are not serialized. */
+static inline int z_builtin_string_format(ZContext *c,const ZValue *a,size_t n,ZValue *out){
+    if(n!=3||!a)return z_fail(c,Z_ERR_CALL);
+    double number;ZValue left,dec;
+    if(!z_math_arg(a[0],&number)||!z_to_int(a[1],&left)||!z_to_int(a[2],&dec))return z_fail(c,Z_ERR_VALUE);
+    int places=dec.v.i,whole=left.v.i;
+    if(whole<0||places<0||whole>=Z_STRING_BYTES||places>=Z_STRING_BYTES)return z_fail(c,Z_ERR_VALUE);
+    int width=whole+(places?places+1:0);
+    char temp[Z_STRING_BYTES];int len=snprintf(temp,sizeof temp,"%*.*f",width,places,number);
+    if(len<0||(size_t)len>=sizeof temp)return z_fail(c,Z_ERR_VALUE);
+    return z_string_intern(c,temp,(size_t)len,out);
+}
 static inline int z_builtin_string(ZContext *c,const ZValue *a,size_t n,ZValue *out){
     if(n!=1||!a)return z_fail(c,Z_ERR_CALL);
     if(a[0].tag==Z_STRING){*out=a[0];return 1;}
