@@ -21,6 +21,8 @@ jobs:
         run: |
           cc -std=c11 -Wall -Wextra -Werror struct_array_smoke.c -lm -o "$RUNNER_TEMP/struct-test"
           "$RUNNER_TEMP/struct-test"
+          cc -std=c11 -Wall -Wextra -Werror argument_smoke.c -lm -o "$RUNNER_TEMP/argument-test"
+          "$RUNNER_TEMP/argument-test"
           cc -std=c11 -Wall -Wextra -Werror builtin_state_smoke.c -lm -o "$RUNNER_TEMP/builtin-test"
           "$RUNNER_TEMP/builtin-test"
           cc -std=c11 -Wall -Wextra -Werror method_smoke.c -lm -o "$RUNNER_TEMP/method-test"

@@ -397,7 +397,7 @@ static inline int z_load(ZContext *c,int scope,size_t id,ZValue *out){
 }
 static inline int z_arg(ZContext *c,size_t id,ZValue *out){
     if(!c->args||id>=c->arg_count)return z_fail(c,Z_ERR_SCOPE);
-    if(c->args[id].tag==Z_UNDEFINED)return z_fail(c,Z_ERR_UNINITIALIZED);
+    /* A supplied undefined value is a valid GML argument, unlike a missing slot. */
     *out=c->args[id];return 1;
 }
 static inline int z_store(ZContext *c,int scope,size_t id,ZValue v){

@@ -14,5 +14,8 @@ int main(void){
     if(!z_arg(&ctx,0,&out)||out.v.i!=99)return 2;
     if(z_arg(&ctx,1,&out)||err!=Z_ERR_SCOPE)return 3;
     err=0;if(z_call(&ctx,0,stack,1,&out)||err!=Z_ERR_CALL)return 4;
-    puts("ARM64 positional argument ABI: 4/4 passed");return 0;
+    err=0;parent_arg=z_undefined();
+    if(!z_arg(&ctx,0,&out)||out.tag!=Z_UNDEFINED||err)return 5;
+    if(z_arg(&ctx,1,&out)||err!=Z_ERR_SCOPE)return 6;
+    puts("Native positional argument ABI: 6/6 passed");return 0;
 }
