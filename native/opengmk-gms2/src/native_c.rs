@@ -40,6 +40,8 @@ fn effects(op:&Op,symbols:&Resolution)->io::Result<(usize,usize)>{
         // pushref.i produces a Variant-width reference, not an integer.
         Op::Extended{id:-6,operand:None,..}=>(0,1),
         Op::Extended{id:-7,operand:None,..}=>(0,0),
+        // BC17 chknullish preserves the operand below the boolean for ?? branches.
+        Op::Extended{id:-10,operand:None,..}=>(0,1),
         Op::Extended{id:-11,operand:Some(_),symbol:None}=>(0,1),
         Op::Extended{id:-11,operand:Some(_),symbol:Some(s)} if s.kind==crate::symbols::Kind::Function=>(0,1),
         Op::Load{symbol,scope} if symbol.mode==0xa0&&(*scope==-15&&(symbols.argument_indices.contains_key(&symbol.symbol)||symbols.argument_counts.contains(&symbol.symbol))||*scope==-6&&(symbols.builtin_arguments.contains_key(&symbol.symbol)||symbols.builtin_argument_counts.contains(&symbol.symbol)||symbols.builtin_state.contains_key(&symbol.symbol)||builtin_scope_self_slot(*symbol,symbols).is_some())||valid_scope(*scope))=>(0,1),
@@ -87,7 +89,7 @@ fn produced_width(op:&Op)->u8{match op{
     Op::Extended{id:-11,..}|Op::Load{..}=>16,
     Op::Call{..}|Op::DynamicCall{..}=>16,
     Op::Convert{to,..}|Op::Neg(to)|Op::Not(to)=>width(*to),
-    Op::Compare{..}|Op::Extended{id:-6,..}=>4,
+    Op::Compare{..}|Op::Extended{id:-6|-10,..}=>4,
     // BC17 numeric binary result stack width follows encoded type precedence:
     // Variant > Double/Int64 > Int32/Bool. This is VM storage width, not
     // sizeof(ZValue) or the runtime numeric tag. Keep unverified string and
@@ -218,6 +220,7 @@ pub fn emit_at(ins:&[Instruction],base:u64,symbols:&Resolution,name:&str,entry:u
             if matches!(op,Op::Load{symbol,..} if symbols.argument_arrays.contains(&symbol.symbol)){return Err(invalid("invalid stacktop argument array selector"))}
             stacktop_arrays.insert(pc);p+=1;
         }else{stacktop_arrays.remove(&pc);}
+        if matches!(op,Op::Extended{id:-10,operand:None,..})&&d==0{return Err(invalid("nullish check stack underflow"));}
         if d<p{return Err(invalid("native tagged stack underflow"));}
         let after=d-p+q;
         if after>256{return Err(invalid("native tagged stack limit"));}
@@ -281,6 +284,7 @@ pub fn emit_at(ins:&[Instruction],base:u64,symbols:&Resolution,name:&str,entry:u
             Op::SymbolValue(reference)=>writeln!(s,"    v[{d}]=z_function(UINT32_C({}));",reference.symbol).unwrap(),
             Op::Extended{id:-6,operand:None,..}=>writeln!(s,"    if(!z_static_initialized(ctx,&v[{d}]))return 0;").unwrap(),
             Op::Extended{id:-7,operand:None,..}=>writeln!(s,"    if(!z_store(ctx,-16,SIZE_MAX,z_bool(1)))return 0;").unwrap(),
+            Op::Extended{id:-10,operand:None,..}=>writeln!(s,"    v[{d}]=z_is_nullish(v[{}]);",d-1).unwrap(),
             Op::Extended{id:-11,operand:Some(raw),symbol:None}=>writeln!(s,"    v[{d}]=z_asset(UINT32_C({raw}));").unwrap(),
             Op::Extended{id:-11,symbol:Some(reference),..}=>writeln!(s,"    v[{d}]=z_function(UINT32_C({}));",reference.symbol).unwrap(),
             Op::Load{symbol,scope} if (*scope==-9&&symbol.mode==0xa0)||(*scope==0&&symbol.mode==0x80)=>{
@@ -456,6 +460,15 @@ pub fn audit(form:&Form,r:&mut(impl Read+Seek),symbols:&Resolution)->io::Result<
         let s=emit(&i,0,&sym,"zero_builtin_slot").unwrap();
         assert!(s.contains("z_load(ctx,-1,24902"));
         assert!(!s.contains("z_arg("));
+    }
+    #[test]fn nullish_check_preserves_operand_and_pushes_boolean(){
+        let i=read(&[0xc005fff1,0,0xff0ffff6,0xb8000003,0x9e050000,0x840f0007,0x9c050000]);
+        let mut sym=Resolution::default();
+        sym.references.insert(0,Reference{kind:Kind::Variable,symbol:9,mode:0xa0});
+        sym.argument_indices.insert(9,0);
+        let s=emit(&i,0,&sym,"zero_nullish").unwrap();
+        assert!(s.contains("v[1]=z_is_nullish(v[0])"));
+        assert!(emit(&read(&[0xff0ffff6,0x9c050000]),0,&sym,"zero_bad_nullish").is_err());
     }
     #[test]fn canonical_argument_store_uses_writable_call_frame(){
         for (scope,raw) in [(-6,0x4555fffa),(-15,0x4555fff1)]{

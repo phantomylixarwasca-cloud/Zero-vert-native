@@ -342,6 +342,9 @@ static inline int z_invoke_method(ZContext *c,ZValue method,const ZValue *stack,
 }
 static inline ZValue z_bool(int x){ZValue v={.tag=Z_BOOL,.v.i=!!x};return v;}
 static inline ZValue z_undefined(void){ZValue v={0};return v;}
+/* Undefined is currently the only representable nullish value. A future pointer_null
+ * tag must be added explicitly; numeric zero and invalid handles are not nullish. */
+static inline ZValue z_is_nullish(ZValue v){return z_bool(v.tag==Z_UNDEFINED);}
 static inline int z_number(ZValue v,double *out){
     if(v.tag==Z_REAL)*out=v.v.d;else if(v.tag==Z_I32)*out=v.v.i;else if(v.tag==Z_BOOL)*out=v.v.i;
     else { return 0; }

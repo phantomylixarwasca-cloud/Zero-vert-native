@@ -24,5 +24,6 @@ int main(void){
     err=0;ZValue input=z_i32(9);
     if(!z_call(&ctx,1,&input,1,&out)||out.tag!=Z_I32||out.v.i!=42||input.v.i!=9||err)return 7;
     if(z_arg_store(&ctx,0,z_i32(8))||err!=Z_ERR_SCOPE||parent_arg.tag!=Z_UNDEFINED)return 8;
-    puts("Native positional argument ABI: 8/8 passed");return 0;
+    if(!z_is_nullish(z_undefined()).v.i||z_is_nullish(z_i32(0)).v.i||z_is_nullish(z_bool(0)).v.i)return 9;
+    puts("Native positional argument and nullish ABI: 9/9 passed");return 0;
 }
