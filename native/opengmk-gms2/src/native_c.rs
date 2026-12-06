@@ -43,7 +43,7 @@ fn effects(op:&Op,symbols:&Resolution)->io::Result<(usize,usize)>{
         Op::Extended{id:-11,operand:Some(_),symbol:None}=>(0,1),
         Op::Extended{id:-11,operand:Some(_),symbol:Some(s)} if s.kind==crate::symbols::Kind::Function=>(0,1),
         Op::Load{symbol,scope} if symbol.mode==0xa0&&(*scope==-15&&(symbols.argument_indices.contains_key(&symbol.symbol)||symbols.argument_counts.contains(&symbol.symbol))||*scope==-6&&(symbols.builtin_arguments.contains_key(&symbol.symbol)||symbols.builtin_argument_counts.contains(&symbol.symbol)||symbols.builtin_state.contains_key(&symbol.symbol)||builtin_scope_self_slot(*symbol,symbols).is_some())||valid_scope(*scope))=>(0,1),
-        Op::Store{symbol,scope,source,destination} if symbol.mode==0xa0&&(valid_scope(*scope)||(*scope==-6&&builtin_scope_self_slot(*symbol,symbols).is_some()))&&(*destination==Ty::Variant||source==destination)=>(1,0),
+        Op::Store{symbol,scope,source,destination} if symbol.mode==0xa0&&(valid_scope(*scope)||(*scope==-6&&(builtin_scope_self_slot(*symbol,symbols).is_some()||symbols.builtin_arguments.contains_key(&symbol.symbol)))||(*scope==-15&&symbols.argument_indices.contains_key(&symbol.symbol)))&&(*destination==Ty::Variant||source==destination)=>(1,0),
         Op::Convert{to:Ty::Variant,..}|Op::Convert{from:Ty::Int|Ty::Variant,to:Ty::Bool}|Op::Convert{from:Ty::Int,to:Ty::Real}|Op::Convert{from:Ty::Long|Ty::Variant,to:Ty::Int}=>(1,1),
         Op::Binary{kind,..} if binary(*kind).is_some()=>(2,1),
         Op::Neg(Ty::Int|Ty::Real|Ty::Variant)|Op::Not(Ty::Bool|Ty::Variant)=>(1,1),
@@ -313,6 +313,8 @@ pub fn emit_at(ins:&[Instruction],base:u64,symbols:&Resolution,name:&str,entry:u
             Op::Load{symbol,scope:-15} if symbols.argument_counts.contains(&symbol.symbol)=>writeln!(s,"    v[{d}]=z_i32((int32_t)ctx->arg_count);").unwrap(),
             Op::Load{symbol,scope:-15}=>writeln!(s,"    if(!z_arg(ctx,{},&v[{d}]))return 0;",symbols.argument_indices[&symbol.symbol]).unwrap(),
             Op::Load{symbol,scope}=>writeln!(s,"    if(!z_load(ctx,{scope},{},&v[{d}]))return 0;",symbol.symbol).unwrap(),
+            Op::Store{symbol,scope:-6,..} if symbols.builtin_arguments.contains_key(&symbol.symbol)=>writeln!(s,"    if(!z_arg_store(ctx,{},v[{}]))return 0;",symbols.builtin_arguments[&symbol.symbol],d-1).unwrap(),
+            Op::Store{symbol,scope:-15,..}=>writeln!(s,"    if(!z_arg_store(ctx,{},v[{}]))return 0;",symbols.argument_indices[&symbol.symbol],d-1).unwrap(),
             Op::Store{symbol,scope:-6,..}=>{let slot=builtin_scope_self_slot(*symbol,symbols).expect("validated builtin-scope self variable");writeln!(s,"    if(!z_store(ctx,-1,{slot},v[{}]))return 0;",d-1).unwrap();},
             Op::Store{symbol,scope,source:Ty::Bool,..}=>writeln!(s,"    if(!z_to_bool(v[{0}],&v[{0}]))return z_fail(ctx,Z_ERR_VALUE);\n    if(!z_store(ctx,{scope},{1},v[{0}]))return 0;",d-1,symbol.symbol).unwrap(),
             Op::Store{symbol,scope,..}=>writeln!(s,"    if(!z_store(ctx,{scope},{},v[{}]))return 0;",symbol.symbol,d-1).unwrap(),
@@ -454,6 +456,15 @@ pub fn audit(form:&Form,r:&mut(impl Read+Seek),symbols:&Resolution)->io::Result<
         let s=emit(&i,0,&sym,"zero_builtin_slot").unwrap();
         assert!(s.contains("z_load(ctx,-1,24902"));
         assert!(!s.contains("z_arg("));
+    }
+    #[test]fn canonical_argument_store_uses_writable_call_frame(){
+        for (scope,raw) in [(-6,0x4555fffa),(-15,0x4555fff1)]{
+            let i=read(&[0x840f0007,raw,0,0x840f0009,0x9c050000]);
+            let mut sym=Resolution::default();
+            sym.references.insert(4,Reference{kind:Kind::Variable,symbol:9,mode:0xa0});
+            if scope==-6{sym.builtin_arguments.insert(9,0);}else{sym.argument_indices.insert(9,0);}
+            assert!(emit(&i,0,&sym,"zero_arg_store").unwrap().contains("z_arg_store(ctx,0"));
+        }
     }
     #[test]fn builtin_scope_ordinary_variable_store_uses_dense_slot(){
         let i=read(&[0x840f0007,0x4555fffa,0,0x840f0009,0x9c050000]);

@@ -71,7 +71,7 @@ struct ZContext {
     ZStaticStore *statics;const void *static_owner;
     ZValue *local; size_t local_count; ZValue *global; size_t global_count;
     ZValue *self; size_t self_count; ZValue *other; size_t other_count;
-    const ZValue *args; size_t arg_count;
+    const ZValue *args; size_t arg_count; ZValue *writable_args;
     const ZReceiver *receivers; size_t receiver_count; uint32_t self_id,other_id;
     ZInstanceRegistry *instance_registry; ZWithRuntime *with_runtime;
     ZInstanceCreateDepth create_depth; /* Host-owned allocation and immediate Create dispatch. */
@@ -117,7 +117,7 @@ static inline int z_call(ZContext *c,size_t id,const ZValue *stack,size_t n,ZVal
     ZValue args[64],result={0};
     for(size_t i=0;i<n;i++)args[i]=stack[n-1-i];
     size_t with_base=c->with_runtime?c->with_runtime->depth:0;
-    ZContext child=*c;child.local=NULL;child.local_count=0;child.args=args;child.arg_count=n;child.call_depth++;child.active_function=id;child.with_base_depth=with_base;
+    ZContext child=*c;child.local=NULL;child.local_count=0;child.args=args;child.arg_count=n;child.writable_args=args;child.call_depth++;child.active_function=id;child.with_base_depth=with_base;
     int ok=c->functions[id](&child,args,n,&result);
     z_with_unwind(&child,with_base);
     if(!ok)return z_fail(c,Z_ERR_CALL);
@@ -399,6 +399,11 @@ static inline int z_arg(ZContext *c,size_t id,ZValue *out){
     if(!c->args||id>=c->arg_count)return z_fail(c,Z_ERR_SCOPE);
     /* A supplied undefined value is a valid GML argument, unlike a missing slot. */
     *out=c->args[id];return 1;
+}
+/* Only the owned copy of the current call may be modified. */
+static inline int z_arg_store(ZContext *c,size_t id,ZValue v){
+    if(!c->writable_args||c->args!=c->writable_args||id>=c->arg_count)return z_fail(c,Z_ERR_SCOPE);
+    c->writable_args[id]=v;return 1;
 }
 static inline int z_store(ZContext *c,int scope,size_t id,ZValue v){
     if(scope==-16){
