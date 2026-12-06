@@ -31,7 +31,8 @@ fn effects(op:&Op,symbols:&Resolution)->io::Result<(usize,usize)>{
     Ok(match op{
         Op::Constant(_)=> (0,1),
         Op::Load{symbol,scope} if ((*scope==-9&&symbol.mode==0xa0)||(*scope==0&&symbol.mode==0x80))&&(receiver_slot(*symbol,symbols)||receiver_field(*symbol,symbols).is_some())=>(1,1),
-        Op::Store{symbol,scope:0,source:Ty::Variant|Ty::Bool,destination:Ty::Variant|Ty::Int} if symbol.mode==0x80&&receiver_slot(*symbol,symbols)=>(2,0),
+        Op::Store{symbol,scope:0,source:Ty::Long,destination:Ty::Variant}
+        |Op::Store{symbol,scope:0,source:Ty::Variant|Ty::Bool,destination:Ty::Variant|Ty::Int} if symbol.mode==0x80&&receiver_slot(*symbol,symbols)=>(2,0),
         // Legacy one-dimensional array form: scope and index are on stack.
         Op::Load{symbol,scope:0} if symbol.mode==0=>(2,1),
         Op::Store{symbol,scope:0,source:Ty::Variant,destination:Ty::Variant|Ty::Int} if symbol.mode==0&&!symbols.argument_arrays.contains(&symbol.symbol)=>(3,0),
