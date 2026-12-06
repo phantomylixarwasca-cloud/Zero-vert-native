@@ -3,12 +3,18 @@
 static int read_self(ZContext *c,const ZValue *a,size_t n,ZValue *out){
     (void)a;if(n!=0)return 0;return z_load(c,-1,0,out);
 }
+static int literal_name(void *user,uint32_t id,const char **bytes,size_t *len){
+    (void)user;if(id!=42)return 0;*bytes="toString";*len=8;return 1;
+}
+static int string_self(ZContext *c,const ZValue *a,size_t n,ZValue *out){
+    (void)a;if(n!=0)return 0;return z_load(c,-1,0,out);
+}
 int main(void){
     ZValue first[1]={z_i32(17)},second[1]={z_i32(42)},a[2],out={0},method={0};
     ZReceiver receivers[2]={{.id=100001,.slots=first,.count=1},{.id=100002,.slots=second,.count=1}};
-    const ZNativeCall functions[2]={read_self,NULL};
+    const ZNativeCall functions[3]={read_self,NULL,string_self};
     unsigned err=0;
-    ZContext ctx={.self=first,.self_count=1,.other=second,.other_count=1,.receivers=receivers,.receiver_count=2,.self_id=100001,.other_id=100002,.functions=functions,.function_count=2,.error=&err};
+    ZContext ctx={.self=first,.self_count=1,.other=second,.other_count=1,.receivers=receivers,.receiver_count=2,.self_id=100001,.other_id=100002,.functions=functions,.function_count=3,.error=&err};
     a[0]=z_i32(-2);a[1]=z_function(0);
     if(!z_builtin_method(&ctx,a,2,&method)||method.tag!=Z_METHOD||method.v.method.receiver!=100002)return 1;
     if(!z_invoke_method(&ctx,method,NULL,0,&out)||out.tag!=Z_I32||out.v.i!=42||ctx.self!=first)return 2;
@@ -57,5 +63,16 @@ int main(void){
     if(!z_invoke_method(&ctx,shared,NULL,0,&out)||out.v.i!=96)return 79;
     if(!z_call_dynamic(&ctx,z_i32(100001),shared,NULL,0,&out)||out.v.i!=17)return 80;
     err=0;if(z_call_dynamic(&ctx,z_i32(999),shared,NULL,0,&out)||err!=Z_ERR_SCOPE)return 81;
-    puts("Native method receiver and Boolean checks passed");return 0;
+    /* Constructor-local static method lookup must use the requested receiver. */
+    ZInstanceName static_names[]={{42,7}};
+    ctx.static_names=static_names;ctx.static_name_count=1;ctx.literal_lookup=literal_name;
+    ctx.struct_self=first_struct;ctx.call_depth=1;ctx.active_function=0;
+    if(!z_ctor_set_static(&ctx)||!z_store(&ctx,-1,0,z_string(101)))return 82;
+    ctx.struct_self=second_struct;
+    if(!z_ctor_set_static(&ctx)||!z_store(&ctx,-1,0,z_string(102)))return 83;
+    a[0]=z_i32(-16);a[1]=z_function(2);err=0;
+    if(!z_builtin_method(&ctx,a,2,&shared)||!z_store(&ctx,-16,7,shared))return 84;
+    if(!z_builtin_string(&ctx,&first_struct,1,&out)||out.tag!=Z_STRING||out.v.str!=101)return 85;
+    if(!z_builtin_string(&ctx,&second_struct,1,&out)||out.v.str!=102)return 86;
+    puts("Native method receiver, static toString and Boolean checks passed");return 0;
 }

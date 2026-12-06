@@ -327,9 +327,39 @@ static inline int z_builtin_string_format(ZContext *c,const ZValue *a,size_t n,Z
     if(len<0||(size_t)len>=sizeof temp)return z_fail(c,Z_ERR_VALUE);
     return z_string_intern(c,temp,(size_t)len,out);
 }
+/* Explicit struct toString only; implicit formatting is a separate feature. */
+static inline int z_is_to_string_name(ZContext *c,uint32_t name){
+    const char *text;size_t len;
+    return c->literal_lookup&&c->literal_lookup(c->literal_user,name,&text,&len)&&text&&len==8&&!memcmp(text,"toString",8);
+}
+static inline int z_string_struct(ZContext *c,ZValue receiver,ZValue *out){
+    ZStruct *s=z_struct_get(c,receiver);if(!s)return z_fail(c,Z_ERR_SCOPE);
+    ZValue method=z_undefined();int found=0;
+    for(size_t i=0;i<s->used;i++)if(s->fields[i].present&&z_is_to_string_name(c,s->fields[i].name)){
+        method=s->fields[i].value;found=1;break;
+    }
+    if(!found&&c->statics&&s->constructor_static_owner&&c->static_names){
+        for(size_t i=0;i<c->static_name_count&&!found;i++){
+            if(!z_is_to_string_name(c,c->static_names[i].string_id))continue;
+            for(size_t j=0;j<c->statics->used;j++){
+                ZStaticSlot *slot=&c->statics->slots[j];
+                if(slot->owner==s->constructor_static_owner&&slot->slot==c->static_names[i].slot){method=slot->value;found=1;break;}
+            }
+        }
+    }
+    if(!found)return z_fail(c,Z_ERR_VALUE);
+    if(method.tag==Z_STATIC_METHOD){method.tag=Z_STRUCT_METHOD;method.v.method.receiver=receiver.v.str;}
+    else if(method.tag==Z_FUNCTION){method=z_method(method.v.str,receiver.v.str);method.tag=Z_STRUCT_METHOD;}
+    if(method.tag!=Z_STRUCT_METHOD&&method.tag!=Z_METHOD)return z_fail(c,Z_ERR_VALUE);
+    ZValue result;
+    if(!z_invoke_method(c,method,NULL,0,&result))return 0;
+    if(result.tag!=Z_STRING)return z_fail(c,Z_ERR_VALUE);
+    *out=result;return 1;
+}
 static inline int z_builtin_string(ZContext *c,const ZValue *a,size_t n,ZValue *out){
     if(n!=1||!a)return z_fail(c,Z_ERR_CALL);
     if(a[0].tag==Z_STRING){*out=a[0];return 1;}
+    if(a[0].tag==Z_STRUCT)return z_string_struct(c,a[0],out);
     if(a[0].tag==Z_BOOL)return z_string_intern(c,a[0].v.i?"1":"0",1,out);
     char temp[Z_STRING_BYTES];int len;
     if(a[0].tag==Z_I32)len=snprintf(temp,sizeof temp,"%" PRId32,a[0].v.i);

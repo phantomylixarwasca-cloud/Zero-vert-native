@@ -35,7 +35,7 @@ typedef struct {size_t used;ZArray arrays[Z_ARRAY_CAP];} ZArrayArena;
 #define Z_STRUCT_CAP 32
 #define Z_STRUCT_FIELDS 128
 typedef struct {uint32_t name;ZValue value;unsigned present;} ZStructField;
-typedef struct {size_t used,constructor;unsigned has_constructor;ZStructField fields[Z_STRUCT_FIELDS];} ZStruct;
+typedef struct {size_t used,constructor;const void *constructor_static_owner;unsigned has_constructor;ZStructField fields[Z_STRUCT_FIELDS];} ZStruct;
 typedef struct {size_t used;ZStruct structs[Z_STRUCT_CAP];} ZStructArena;
 /* Temporary bounded string storage. High-bit IDs identify owned runtime
  * strings; original STRG indices are resolved by a caller-owned lookup.
@@ -95,6 +95,7 @@ struct ZContext {
     const ZGlobalName *global_names;size_t global_name_count;
     unsigned char *global_present;size_t global_present_count;
     const ZInstanceName *instance_names;size_t instance_name_count;
+    const ZInstanceName *static_names;size_t static_name_count;
     ZArrayArena *array_arena;
     ZStructArena *struct_arena;
     ZStringArena *string_arena;
@@ -457,7 +458,7 @@ static inline ZStruct *z_struct_get(ZContext *c,ZValue v){
 static inline int z_ctor_set_static(ZContext *c){
     ZStruct *s=z_struct_get(c,c->struct_self);
     if(!s||!c->call_depth)return z_fail(c,Z_ERR_SCOPE);
-    s->constructor=c->active_function;s->has_constructor=1;
+    s->constructor=c->active_function;s->constructor_static_owner=c->static_owner;s->has_constructor=1;
     return 1;
 }
 static inline int z_struct_new(ZContext *c,ZValue *out){

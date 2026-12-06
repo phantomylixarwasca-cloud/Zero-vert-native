@@ -159,6 +159,19 @@ pub fn instance_name_slots(form:&Form,r:&mut(impl Read+Seek),sym:&Resolution)->i
         Some((i as u32,*n.iter().next()?))
     }).collect())
 }
+/* Preserve all static declaration slots separately from instance names. */
+pub fn static_name_slots(form:&Form,r:&mut(impl Read+Seek),sym:&Resolution)->io::Result<Vec<(u32,usize)>>{
+    let strings=crate::resources::record_offsets(form,r,b"STRG",4)?;
+    let ids:BTreeMap<_,_>=strings.iter().enumerate().map(|(i,p)|(p+4,i as u32)).collect();
+    let mut slots=Vec::new();
+    for s in &sym.symbols{
+        if s.kind==Kind::Variable&&s.id<sym.variables&&s.scope==Some(-16){
+            let name=ids.get(&s.name_address).ok_or_else(||invalid("static name missing in STRG"))?;
+            slots.push((*name,s.id));
+        }
+    }
+    Ok(slots)
+}
 pub fn resolve(form:&Form,r:&mut(impl Read+Seek),entries:&[CodeEntry],sym:&Resolution)->io::Result<BTreeMap<usize,Builtin>>{
     let strg=form.chunk(b"STRG").ok_or_else(||invalid("STRG missing"))?;
     let end=strg.offset+u64::from(strg.len);
