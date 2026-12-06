@@ -89,6 +89,7 @@ struct ZContext {
     ZStructArena *struct_arena;
     ZStringArena *string_arena;
     ZLiteralLookup literal_lookup;void *literal_user;
+    int (*file_exists)(const char *,const char *,size_t);
     const char *program_directory; /* Directory containing the imported game files. */
     const char *save_directory;size_t save_directory_length;
     const uint64_t *current_time_ms; /* Host-provided elapsed game time; absent means unsupported. */

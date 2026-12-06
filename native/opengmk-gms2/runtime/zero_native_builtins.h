@@ -72,6 +72,16 @@ static inline int z_text_open(ZContext *c,const ZValue *a,size_t n,ZValue *out,i
     }
     return 1;
 }
+static inline int z_builtin_file_exists(ZContext *c,const ZValue *a,size_t n,ZValue *out){
+    if(n!=1||!a)return z_fail(c,Z_ERR_CALL);
+    if(!c->file_exists||!c->program_directory||!c->save_directory)return z_fail(c,Z_ERR_SCOPE);
+    const char *path;size_t length;
+    if(!z_string_view(c,a[0],&path,&length))return 0;
+    int found=c->file_exists(c->save_directory,path,length);
+    if(found==0)found=c->file_exists(c->program_directory,path,length);
+    if(found<0)return z_fail(c,Z_ERR_FRAME);
+    *out=z_bool(found);return 1;
+}
 static inline int z_builtin_file_text_open_write(ZContext *c,const ZValue *a,size_t n,ZValue *out){
     return z_text_open(c,a,n,out,0);
 }

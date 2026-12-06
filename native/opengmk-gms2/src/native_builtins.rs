@@ -7,6 +7,7 @@ fn binding(name:&[u8])->Option<Builtin>{
     let (c_name,min,max)=match name{
         b"steam_initialised"=>("z_builtin_steam_initialised",0,0),
         b"gpu_pref_query" | b"gpu_pref_apply"=>("z_builtin_gpu_pref_default",0,0),
+        b"file_exists"=>("z_builtin_file_exists",1,1),
         b"file_text_open_append"=>("z_builtin_file_text_open_append",1,1),
         b"file_text_open_write"=>("z_builtin_file_text_open_write",1,1),
         b"file_text_close"=>("z_builtin_file_text_close",1,1),
