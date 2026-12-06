@@ -12,6 +12,7 @@ fn binding(name:&[u8])->Option<Builtin>{
         b"ds_map_destroy"=>("z_builtin_ds_map_destroy",1,1),
         b"ds_map_exists"=>("z_builtin_ds_map_exists",2,2),
         b"ds_map_set"=>("z_builtin_ds_map_set",3,3),
+        b"ord"=>("z_builtin_ord",1,1),
         b"file_exists"=>("z_builtin_file_exists",1,1),
         b"file_text_open_append"=>("z_builtin_file_text_open_append",1,1),
         b"file_text_open_write"=>("z_builtin_file_text_open_write",1,1),

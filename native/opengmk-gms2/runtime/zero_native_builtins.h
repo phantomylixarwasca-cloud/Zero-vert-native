@@ -297,6 +297,25 @@ static inline int z_builtin_ds_map_set(ZContext *c,const ZValue *a,size_t n,ZVal
     }
     entry->value=a[2];*out=z_undefined();return 1;
 }
+static inline int z_builtin_ord(ZContext *c,const ZValue *a,size_t n,ZValue *out){
+    if(n!=1||!a)return z_fail(c,Z_ERR_CALL);
+    const char *text;size_t length;
+    if(!z_string_view(c,a[0],&text,&length))return 0;
+    const unsigned char *p=(const unsigned char *)text;
+    if(!length||p[0]<128){*out=z_i32(length?p[0]:0);return 1;}
+    unsigned lead=p[0],width;uint32_t scalar,min;
+    if(lead>=194&&lead<=223){width=2;scalar=lead&31;min=128;}
+    else if(lead>=224&&lead<=239){width=3;scalar=lead&15;min=2048;}
+    else if(lead>=240&&lead<=244){width=4;scalar=lead&7;min=65536;}
+    else return z_fail(c,Z_ERR_VALUE);
+    if(length<width)return z_fail(c,Z_ERR_VALUE);
+    for(unsigned i=1;i<width;i++){
+        if((p[i]&192)!=128)return z_fail(c,Z_ERR_VALUE);
+        scalar=scalar*64+(p[i]&63);
+    }
+    if(scalar<min||scalar>0x10ffff||(scalar>=0xd800&&scalar<=0xdfff))return z_fail(c,Z_ERR_VALUE);
+    *out=z_i32((int32_t)scalar);return 1;
+}
 static inline int z_builtin_string_format(ZContext *c,const ZValue *a,size_t n,ZValue *out){
     if(n!=3||!a)return z_fail(c,Z_ERR_CALL);
     double number;ZValue left,dec;
