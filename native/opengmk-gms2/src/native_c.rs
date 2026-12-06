@@ -207,6 +207,10 @@ pub fn emit_at(ins:&[Instruction],base:u64,symbols:&Resolution,name:&str,entry:u
             copies.insert(pc,plan);
             match plan{ShufflePlan::Copy(n)=>(0,n),ShufflePlan::Swap{..}|ShufflePlan::Noop=>(0,0)}
         }else{effects(op,symbols)?};
+        if matches!(op,Op::Branch{kind:Branch::EnterContext,..})&&before.last()==Some(&STACKTOP_SELECTOR){
+            if before.len()<2||before[before.len()-2]!=16{return Err(invalid("with stacktop requires a Variant receiver"))}
+            p+=1;
+        }
         if array_stacktop(op,&before)?{
             if matches!(op,Op::Load{symbol,..} if symbols.argument_arrays.contains(&symbol.symbol)){return Err(invalid("invalid stacktop argument array selector"))}
             stacktop_arrays.insert(pc);p+=1;
@@ -338,7 +342,8 @@ pub fn emit_at(ins:&[Instruction],base:u64,symbols:&Resolution,name:&str,entry:u
                 writeln!(s,"    if(!z_truth(v[{}],&truth))return z_fail(ctx,Z_ERR_CONDITION);\n    if({negate}truth)goto L{target};",d-1).unwrap();
             },
             Op::Branch{kind:Branch::EnterContext,target}=>{
-                writeln!(s,"    int with_entered_{pc}; if(!z_with_enter(ctx,v[{}],&with_entered_{pc}))return 0; if(!with_entered_{pc})goto L{target};",d-1).unwrap();
+                let slot=if widths[&pc].last()==Some(&STACKTOP_SELECTOR){d-2}else{d-1};
+                writeln!(s,"    int with_entered_{pc}; if(!z_with_enter(ctx,v[{}],&with_entered_{pc}))return 0; if(!with_entered_{pc})goto L{target};",slot).unwrap();
             },
             Op::Branch{kind:Branch::LeaveContext,target}=>{
                 writeln!(s,"    int with_more_{pc}; if(!z_with_next(ctx,&with_more_{pc}))return 0; if(with_more_{pc})goto L{target};").unwrap();
@@ -412,6 +417,9 @@ pub fn audit(form:&Form,r:&mut(impl Read+Seek),symbols:&Resolution)->io::Result<
         let s=emit(&i,0,&Resolution::default(),"zero_with_loop").unwrap();
         assert!(s.contains("z_with_enter(ctx,v[0]"));
         assert!(s.contains("z_with_next(ctx"));
+        let i=read(&[0xff02fff5,7,0x840ffff7,0xba000002,0xbb000000,0x9d000000]);
+        let s=emit(&i,0,&Resolution::default(),"zero_with_stacktop").unwrap();
+        assert!(s.contains("z_with_enter(ctx,v[0]"));
         let i=read(&[0xbbf00000,0x9d000000]);
         let s=emit(&i,0,&Resolution::default(),"zero_with_break").unwrap();
         assert!(s.contains("z_with_exit(ctx)"));
