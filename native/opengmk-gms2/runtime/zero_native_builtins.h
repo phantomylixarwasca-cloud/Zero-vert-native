@@ -19,6 +19,14 @@ static inline int z_builtin_gpu_pref_default(ZContext *c,const ZValue *args,size
     *out=z_i32(0);
     return 1;
 }
+/* The standalone host has no initialized Steam client. Returning false lets
+ * the game's own platform selection choose its offline implementation. */
+static inline int z_builtin_steam_initialised(ZContext *c,const ZValue *args,size_t n,ZValue *out){
+    (void)args;
+    if(n)return z_fail(c,Z_ERR_CALL);
+    *out=z_bool(0);
+    return 1;
+}
 static inline int z_math_arg(ZValue v,double *x){return z_number(v,x)&&isfinite(*x);}
 static inline int z_math_result(ZContext *c,double x,ZValue *out){
     if(!isfinite(x))return z_fail(c,Z_ERR_VALUE);
