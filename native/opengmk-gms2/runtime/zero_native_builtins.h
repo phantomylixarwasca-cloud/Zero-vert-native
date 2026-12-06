@@ -4,6 +4,7 @@
 #define ZERO_NATIVE_BUILTINS_H
 #include "zero_native_runtime.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <inttypes.h>
 #include <time.h>
 
@@ -237,6 +238,60 @@ Z_TYPE_PRED(is_int32,Z_I32)
 Z_TYPE_PRED(is_int64,Z_I64)
 #undef Z_TYPE_PRED
 /* Numeric-to-string subset. Non-numeric compound values are not serialized. */
+static inline void z_map_clear_entries(ZMap *map){
+    while(map->entries){
+        ZMapEntry *entry=map->entries;
+        map->entries=entry->next;free(entry);
+    }
+}
+static inline void z_maps_cleanup(ZMapStore *maps){
+    for(size_t i=0;i<128;i++){z_map_clear_entries(&maps->slots[i]);maps->slots[i].live=0;}
+}
+static inline int z_builtin_ds_map_create(ZContext *c,const ZValue *a,size_t n,ZValue *out){
+    (void)a;
+    if(n)return z_fail(c,Z_ERR_CALL);
+    if(!c->maps)return z_fail(c,Z_ERR_SCOPE);
+    for(int i=0;i<128;i++)if(!c->maps->slots[i].live){
+        c->maps->slots[i].live=1;*out=z_i32(i);return 1;
+    }
+    return z_fail(c,Z_ERR_FRAME);
+}
+static inline ZMap *z_map_get(ZContext *c,ZValue id){
+    ZValue index;
+    if(!c->maps||!z_to_int(id,&index)||index.v.i<0||index.v.i>=128)return NULL;
+    ZMap *map=&c->maps->slots[index.v.i];return map->live?map:NULL;
+}
+static inline int z_builtin_ds_map_destroy(ZContext *c,const ZValue *a,size_t n,ZValue *out){
+    if(n!=1||!a)return z_fail(c,Z_ERR_CALL);
+    ZMap *map=z_map_get(c,a[0]);if(!map)return z_fail(c,Z_ERR_VALUE);
+    z_map_clear_entries(map);map->live=0;*out=z_undefined();return 1;
+}
+static inline int z_map_find(ZContext *c,ZMap *map,ZValue key,ZMapEntry **entry){
+    if(key.tag!=Z_STRING){double number;if(!z_math_arg(key,&number))return z_fail(c,Z_ERR_VALUE);}
+    for(*entry=map->entries;*entry;*entry=(*entry)->next){
+        ZValue other=(*entry)->key,same;
+        if((key.tag==Z_STRING)!=(other.tag==Z_STRING))continue;
+        if(!z_eq_ctx(c,key,other,&same))return z_fail(c,Z_ERR_VALUE);
+        if(same.v.i)break;
+    }
+    return 1;
+}
+static inline int z_builtin_ds_map_exists(ZContext *c,const ZValue *a,size_t n,ZValue *out){
+    if(n!=2||!a)return z_fail(c,Z_ERR_CALL);
+    ZMap *map=z_map_get(c,a[0]);if(!map)return z_fail(c,Z_ERR_VALUE);
+    ZMapEntry *entry;if(!z_map_find(c,map,a[1],&entry))return 0;
+    *out=z_bool(entry!=NULL);return 1;
+}
+static inline int z_builtin_ds_map_set(ZContext *c,const ZValue *a,size_t n,ZValue *out){
+    if(n!=3||!a)return z_fail(c,Z_ERR_CALL);
+    ZMap *map=z_map_get(c,a[0]);if(!map)return z_fail(c,Z_ERR_VALUE);
+    ZMapEntry *entry;if(!z_map_find(c,map,a[1],&entry))return 0;
+    if(!entry){
+        entry=malloc(sizeof *entry);if(!entry)return z_fail(c,Z_ERR_FRAME);
+        entry->key=a[1];entry->next=map->entries;map->entries=entry;
+    }
+    entry->value=a[2];*out=z_undefined();return 1;
+}
 static inline int z_builtin_string_format(ZContext *c,const ZValue *a,size_t n,ZValue *out){
     if(n!=3||!a)return z_fail(c,Z_ERR_CALL);
     double number;ZValue left,dec;

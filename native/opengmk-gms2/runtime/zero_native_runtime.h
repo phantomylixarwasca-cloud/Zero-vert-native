@@ -62,7 +62,11 @@ typedef int (*ZInstanceCreateDepth)(ZContext *,double,double,double,uint32_t,ZVa
  * reserved for the initialization flag; variable slots come from the VARI table. */
 typedef struct {const void *owner;size_t slot;ZValue value;} ZStaticSlot;
 typedef struct {size_t used;ZStaticSlot slots[1024];} ZStaticStore;
+typedef struct ZMapEntry {ZValue key,value;struct ZMapEntry *next;} ZMapEntry;
+typedef struct {ZMapEntry *entries;int live;} ZMap;
+typedef struct {ZMap slots[128];} ZMapStore;
 struct ZContext {
+    ZMapStore *maps;
     const size_t *local_aliases; size_t local_alias_count;
     ZStaticStore *statics;const void *static_owner;
     ZValue *local; size_t local_count; ZValue *global; size_t global_count;
