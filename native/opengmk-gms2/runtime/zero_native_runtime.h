@@ -10,7 +10,7 @@
 #include <string.h>
 #include <limits.h>
 #include <math.h>
-typedef enum { Z_UNDEFINED=0,Z_I32,Z_I64,Z_REAL,Z_BOOL,Z_STRING,Z_FUNCTION,Z_RECEIVER,Z_METHOD,Z_ASSET,Z_ARRAY,Z_STRUCT,Z_CONSTRUCTOR_SCOPE,Z_STRUCT_METHOD } ZTag;
+typedef enum { Z_UNDEFINED=0,Z_I32,Z_I64,Z_REAL,Z_BOOL,Z_STRING,Z_FUNCTION,Z_RECEIVER,Z_METHOD,Z_ASSET,Z_ARRAY,Z_STRUCT,Z_CONSTRUCTOR_SCOPE,Z_STRUCT_METHOD,Z_STATIC_METHOD } ZTag;
 typedef struct { ZTag tag; union { int32_t i; int64_t l; double d; uint32_t str; struct {uint32_t function,receiver;} method; } v; } ZValue;
 enum { Z_WITH_DEPTH_CAP=16, Z_WITH_INSTANCE_CAP=512 };
 typedef struct {
@@ -314,6 +314,14 @@ static inline int z_with_exit(ZContext *c){
  * No bytecode dispatch; unresolved functions and expired identities fail. */
 static inline ZStruct *z_struct_get(ZContext *,ZValue);
 static inline int z_invoke_method(ZContext *c,ZValue method,const ZValue *stack,size_t n,ZValue *out){
+    /* A static method is shared by the constructor, not bound to the first struct. */
+    if(method.tag==Z_STATIC_METHOD){
+        if(z_struct_get(c,c->struct_self)){
+            method.tag=Z_STRUCT_METHOD;method.v.method.receiver=c->struct_self.v.str;
+        }else if(z_find_receiver(c,c->self_id)){
+            method.tag=Z_METHOD;method.v.method.receiver=c->self_id;
+        }else return z_fail(c,Z_ERR_SCOPE);
+    }
     if(method.tag==Z_STRUCT_METHOD){
         ZValue target={.tag=Z_STRUCT,.v.str=method.v.method.receiver};
         if(!z_struct_get(c,target))return z_fail(c,Z_ERR_SCOPE);
@@ -520,6 +528,18 @@ static inline int z_bind_array_receiver(ZContext *c,ZValue receiver,ZContext *bo
  * known callable are accepted. Bound methods must agree with the supplied
  * receiver; global/struct receivers and unknown callables remain unsupported. */
 static inline int z_call_dynamic(ZContext *c,ZValue receiver,ZValue callable,const ZValue *stack,size_t n,ZValue *out){
+    if(callable.tag==Z_STATIC_METHOD){
+        ZValue target=receiver;
+        if(receiver.tag==Z_I32&&receiver.v.i==-1)target=c->struct_self;
+        else if(receiver.tag==Z_I32&&receiver.v.i==-2)target=c->struct_other;
+        if(target.tag==Z_STRUCT){
+            callable.tag=Z_STRUCT_METHOD;callable.v.method.receiver=target.v.str;
+            receiver=target;
+        }else{
+            ZContext bound;if(!z_bind_array_receiver(c,receiver,&bound))return 0;
+            callable.tag=Z_METHOD;callable.v.method.receiver=bound.self_id;
+        }
+    }
     if(callable.tag==Z_STRUCT_METHOD){
         if(receiver.tag==Z_I32&&receiver.v.i==-1)receiver=c->struct_self;
         if(receiver.tag==Z_I32&&receiver.v.i==-2)receiver=c->struct_other;

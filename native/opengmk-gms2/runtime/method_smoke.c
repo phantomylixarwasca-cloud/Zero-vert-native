@@ -39,5 +39,23 @@ int main(void){
     if(!z_call_dynamic(&ctx,ctx.struct_self,method,NULL,0,&out)||out.tag!=Z_I32||out.v.i!=75)return 66;
     if(!z_not(z_i32(0),&out)||out.tag!=Z_BOOL||!out.v.i)return 67;
     if(!z_not(z_i32(1),&out)||out.v.i)return 68;
+    /* Shared static methods must not capture the first constructed struct. */
+    static ZStaticStore statics;static char owner;
+    ZValue first_struct=ctx.struct_self,second_struct,shared;
+    a[0]=z_i32(-16);a[1]=z_function(0);err=0;
+    if(z_builtin_method(&ctx,a,2,&shared)||err!=Z_ERR_SCOPE)return 69;
+    err=0;ctx.statics=&statics;ctx.static_owner=&owner;
+    if(!z_builtin_method(&ctx,a,2,&shared)||shared.tag!=Z_STATIC_METHOD)return 70;
+    if(!z_store(&ctx,-16,1,shared)||!z_load(&ctx,-16,1,&shared))return 71;
+    if(!z_builtin_method_get_self(&ctx,&shared,1,&info)||info.tag!=Z_UNDEFINED)return 72;
+    if(!z_builtin_method_get_index(&ctx,&shared,1,&info)||info.tag!=Z_FUNCTION||info.v.str!=0)return 73;
+    if(!z_builtin_is_method(&ctx,&shared,1,&info)||!info.v.i)return 74;
+    if(!z_struct_new(&ctx,&second_struct))return 75;
+    ctx.struct_self=second_struct;if(!z_store(&ctx,-1,0,z_i32(96)))return 76;
+    if(!z_call_dynamic(&ctx,first_struct,shared,NULL,0,&out)||out.v.i!=75)return 77;
+    if(!z_call_dynamic(&ctx,second_struct,shared,NULL,0,&out)||out.v.i!=96)return 78;
+    if(!z_invoke_method(&ctx,shared,NULL,0,&out)||out.v.i!=96)return 79;
+    if(!z_call_dynamic(&ctx,z_i32(100001),shared,NULL,0,&out)||out.v.i!=17)return 80;
+    err=0;if(z_call_dynamic(&ctx,z_i32(999),shared,NULL,0,&out)||err!=Z_ERR_SCOPE)return 81;
     puts("Native method receiver and Boolean checks passed");return 0;
 }

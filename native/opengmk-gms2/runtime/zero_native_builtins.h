@@ -605,6 +605,9 @@ static inline int z_builtin_method(ZContext *c,const ZValue *a,size_t n,ZValue *
     if(n!=2||!a)return z_fail(c,Z_ERR_CALL);
     uint32_t receiver=0,fn;
     ZValue target=a[0];
+    /* BC17 -16 denotes a static method declaration, not an instance ID. */
+    int static_method=target.tag==Z_I32&&target.v.i==-16;
+    if(static_method&&(!c->statics||!c->static_owner))return z_fail(c,Z_ERR_SCOPE);
     if(target.tag==Z_UNDEFINED||(target.tag==Z_I32&&target.v.i==-1))target=c->struct_self;
     else if(target.tag==Z_I32&&target.v.i==-2)target=c->struct_other;
     if(target.tag==Z_STRUCT){
@@ -618,13 +621,14 @@ static inline int z_builtin_method(ZContext *c,const ZValue *a,size_t n,ZValue *
         else if(a[0].v.i==-2)receiver=c->other_id;
         else if(a[0].v.i>0)receiver=(uint32_t)a[0].v.i;
     }
-    if(target.tag!=Z_STRUCT&&a[0].tag!=Z_CONSTRUCTOR_SCOPE&&!z_find_receiver(c,receiver))return z_fail(c,Z_ERR_SCOPE);
+    if(!static_method&&target.tag!=Z_STRUCT&&a[0].tag!=Z_CONSTRUCTOR_SCOPE&&!z_find_receiver(c,receiver))return z_fail(c,Z_ERR_SCOPE);
     if(a[1].tag==Z_FUNCTION)fn=a[1].v.str;
-    else if(a[1].tag==Z_METHOD||a[1].tag==Z_STRUCT_METHOD)fn=a[1].v.method.function;
+    else if(a[1].tag==Z_METHOD||a[1].tag==Z_STRUCT_METHOD||a[1].tag==Z_STATIC_METHOD)fn=a[1].v.method.function;
     else return z_fail(c,Z_ERR_VALUE);
     if(fn>=c->function_count)return z_fail(c,Z_ERR_CALL);
     *out=z_method(fn,receiver);
-    if(target.tag==Z_STRUCT)out->tag=Z_STRUCT_METHOD;
+    if(static_method)out->tag=Z_STATIC_METHOD;
+    else if(target.tag==Z_STRUCT)out->tag=Z_STRUCT_METHOD;
     return 1;
 }
 static inline int z_builtin_method_get_self(ZContext *c,const ZValue *a,size_t n,ZValue *out){
@@ -634,11 +638,11 @@ static inline int z_builtin_method_get_self(ZContext *c,const ZValue *a,size_t n
 }
 static inline int z_builtin_method_get_index(ZContext *c,const ZValue *a,size_t n,ZValue *out){
     if(n!=1||!a)return z_fail(c,Z_ERR_CALL);
-    *out=(a[0].tag==Z_METHOD||a[0].tag==Z_STRUCT_METHOD)?z_function(a[0].v.method.function):z_undefined();return 1;
+    *out=(a[0].tag==Z_METHOD||a[0].tag==Z_STRUCT_METHOD||a[0].tag==Z_STATIC_METHOD)?z_function(a[0].v.method.function):z_undefined();return 1;
 }
 static inline int z_builtin_is_method(ZContext *c,const ZValue *a,size_t n,ZValue *out){
     if(n!=1||!a)return z_fail(c,Z_ERR_CALL);
-    *out=z_bool(a[0].tag==Z_METHOD||a[0].tag==Z_STRUCT_METHOD);return 1;
+    *out=z_bool(a[0].tag==Z_METHOD||a[0].tag==Z_STRUCT_METHOD||a[0].tag==Z_STATIC_METHOD);return 1;
 }
 
 /* Dynamic struct fields are keyed by exact string-table identity. */
