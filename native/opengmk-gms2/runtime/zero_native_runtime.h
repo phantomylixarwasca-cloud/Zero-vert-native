@@ -575,6 +575,7 @@ static inline int z_truth(ZValue a,int *out){
 Z_COMPARE(z_lt,<) Z_COMPARE(z_le,<=) Z_COMPARE(z_ge,>=) Z_COMPARE(z_gt,>)
 #undef Z_COMPARE
 static inline int z_eq(ZValue a,ZValue b,ZValue *out){
+    if(a.tag==Z_I64&&b.tag==Z_I64){*out=z_bool(a.v.l==b.v.l);return 1;}
     if(a.tag==Z_ASSET&&b.tag==Z_ASSET){*out=z_bool(a.v.str==b.v.str);return 1;}
     double x,y;if(!z_number(a,&x)||!z_number(b,&y))return 0;
     *out=z_bool(x==y);return 1;
