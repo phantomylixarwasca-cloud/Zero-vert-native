@@ -5,6 +5,7 @@ use std::{collections::{BTreeMap,BTreeSet},io::{self,Read,Seek,SeekFrom}};
 impl Builtin{pub fn accepts(self,n:usize)->bool{n>=self.min&&n<=self.max}}
 fn binding(name:&[u8])->Option<Builtin>{
     let (c_name,min,max)=match name{
+        b"gpu_pref_query" | b"gpu_pref_apply"=>("z_builtin_gpu_pref_default",0,0),
         b"file_text_open_append"=>("z_builtin_file_text_open_append",1,1),
         b"file_text_open_write"=>("z_builtin_file_text_open_write",1,1),
         b"file_text_close"=>("z_builtin_file_text_close",1,1),
@@ -170,6 +171,11 @@ pub fn resolve(form:&Form,r:&mut(impl Read+Seek),entries:&[CodeEntry],sym:&Resol
 #[cfg(test)]mod tests{
     use super::*;
     #[test]fn exact_and_arity(){
+        for name in [b"gpu_pref_query",b"gpu_pref_apply"]{
+            let gpu=binding(name).unwrap();
+            assert!(gpu.accepts(0));
+            assert!(!gpu.accepts(1));
+        }
         assert!(binding(b"abs").unwrap().accepts(1));
         assert!(!binding(b"abs").unwrap().accepts(2));
         assert!(binding(b"min").unwrap().accepts(3));

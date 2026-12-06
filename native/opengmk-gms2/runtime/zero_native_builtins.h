@@ -11,6 +11,14 @@
  * reentrant calendar functions, also when compiling callers in C11 mode. */
 extern struct tm *localtime_r(const time_t *,struct tm *);
 extern struct tm *gmtime_r(const time_t *,struct tm *);
+/* Android and the Linux test host keep the device selected by the graphics
+ * driver. Neither host sets a Windows GPU preference or requests a relaunch. */
+static inline int z_builtin_gpu_pref_default(ZContext *c,const ZValue *args,size_t n,ZValue *out){
+    (void)args;
+    if(n)return z_fail(c,Z_ERR_CALL);
+    *out=z_i32(0);
+    return 1;
+}
 static inline int z_math_arg(ZValue v,double *x){return z_number(v,x)&&isfinite(*x);}
 static inline int z_math_result(ZContext *c,double x,ZValue *out){
     if(!isfinite(x))return z_fail(c,Z_ERR_VALUE);
