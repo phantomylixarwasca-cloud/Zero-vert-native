@@ -267,11 +267,16 @@ static inline int z_builtin_ds_map_destroy(ZContext *c,const ZValue *a,size_t n,
     z_map_clear_entries(map);map->live=0;*out=z_undefined();return 1;
 }
 static inline int z_map_find(ZContext *c,ZMap *map,ZValue key,ZMapEntry **entry){
-    if(key.tag!=Z_STRING){double number;if(!z_math_arg(key,&number))return z_fail(c,Z_ERR_VALUE);}
+    if(key.tag!=Z_STRING&&key.tag!=Z_I64){double number;if(!z_math_arg(key,&number))return z_fail(c,Z_ERR_VALUE);}
     for(*entry=map->entries;*entry;*entry=(*entry)->next){
         ZValue other=(*entry)->key,same;
         if((key.tag==Z_STRING)!=(other.tag==Z_STRING))continue;
-        if(!z_eq_ctx(c,key,other,&same))return z_fail(c,Z_ERR_VALUE);
+        if((key.tag==Z_I64)!=(other.tag==Z_I64)){
+            ZValue integer=key.tag==Z_I64?key:other,number=key.tag==Z_I64?other:key;
+            double value;
+            if(!z_number(number,&value)||value < -0x1p63||value >= 0x1p63||trunc(value)!=value)continue;
+            same=z_bool(integer.v.l==(int64_t)value);
+        }else if(!z_eq_ctx(c,key,other,&same))return z_fail(c,Z_ERR_VALUE);
         if(same.v.i)break;
     }
     return 1;
