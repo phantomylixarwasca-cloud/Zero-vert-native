@@ -38,6 +38,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: first-room-compiler-linux-x86_64
-          path: native/opengmk-gms2/target/release/examples/emit_private_linked
+          path: |
+            native/opengmk-gms2/target/release/examples/emit_private_linked
+            native/opengmk-gms2/runtime/*.h
           retention-days: 3
           if-no-files-found: error
