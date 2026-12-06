@@ -63,6 +63,7 @@ typedef int (*ZInstanceCreateDepth)(ZContext *,double,double,double,uint32_t,ZVa
 typedef struct {const void *owner;size_t slot;ZValue value;} ZStaticSlot;
 typedef struct {size_t used;ZStaticSlot slots[1024];} ZStaticStore;
 struct ZContext {
+    const size_t *local_aliases; size_t local_alias_count;
     ZStaticStore *statics;const void *static_owner;
     ZValue *local; size_t local_count; ZValue *global; size_t global_count;
     ZValue *self; size_t self_count; ZValue *other; size_t other_count;
@@ -336,6 +337,8 @@ static inline int z_number(ZValue v,double *out){
 }
 /* Explicit caller-provided state, not a live game instance registry. */
 static inline ZValue *z_slot(ZContext *c,int scope,size_t id){
+    if(scope==-7&&id<c->local_alias_count&&c->local_aliases&&c->local_aliases[id])
+        id=c->local_aliases[id]-1;
     if(scope==-7&&c->local&&id<c->local_count)return &c->local[id];
     if(scope==-5&&c->global&&id<c->global_count)return &c->global[id];
     if(scope==-1&&c->self&&id<c->self_count)return &c->self[id];
