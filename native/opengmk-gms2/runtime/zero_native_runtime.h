@@ -89,6 +89,7 @@ struct ZContext {
     ZStructArena *struct_arena;
     ZStringArena *string_arena;
     ZLiteralLookup literal_lookup;void *literal_user;
+    const char *program_directory; /* Directory containing the imported game files. */
     const char *save_directory;size_t save_directory_length;
     const uint64_t *current_time_ms; /* Host-provided elapsed game time; absent means unsupported. */
     const unsigned *debug_mode; /* Host-provided GameMaker debug-mode flag; absent means unsupported. */
@@ -149,6 +150,10 @@ static inline int z_builtin_state(ZContext *c,unsigned field,ZValue *out){
     if(field==17){
         if(!c->debug_mode)return z_fail(c,Z_ERR_SCOPE);
         *out=(ZValue){.tag=Z_BOOL,.v.i=!!*c->debug_mode};return 1;
+    }
+    if(field==19){
+        if(!c->program_directory)return z_fail(c,Z_ERR_SCOPE);
+        return z_string_intern(c,c->program_directory,strlen(c->program_directory),out);
     }
     if(field==18){
         /* Host provides the actual app-private save directory, including its

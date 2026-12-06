@@ -171,7 +171,7 @@ pub fn resolve(form:&Form,r:&mut(impl Read+Seek))->io::Result<Resolution>{
                 let state=match name.as_slice(){
                     b"x"=>Some(0),b"y"=>Some(1),b"id"=>Some(2),b"object_index"=>Some(3),
                     b"room"=>Some(4),b"room_width"=>Some(5),b"room_height"=>Some(6),b"room_speed"=>Some(7),
-                    b"sprite_index"=>Some(8),b"image_index"=>Some(9),b"image_speed"=>Some(10),b"visible"=>Some(11),b"image_xscale"=>Some(12),b"image_yscale"=>Some(13),b"image_angle"=>Some(14),b"undefined"=>Some(15),b"current_time"=>Some(16),b"debug_mode"=>Some(17),b"game_save_id"=>Some(18),
+                    b"sprite_index"=>Some(8),b"image_index"=>Some(9),b"image_speed"=>Some(10),b"visible"=>Some(11),b"image_xscale"=>Some(12),b"image_yscale"=>Some(13),b"image_angle"=>Some(14),b"undefined"=>Some(15),b"current_time"=>Some(16),b"debug_mode"=>Some(17),b"game_save_id"=>Some(18),b"program_directory"=>Some(19),
                     _=>None
                 };
                 if let Some(v)=state{res.builtin_state.insert(id,v);}
@@ -181,7 +181,7 @@ pub fn resolve(form:&Form,r:&mut(impl Read+Seek))->io::Result<Resolution>{
                 b"room"|b"room_width"|b"room_height"|b"room_speed"=>"room_state",
                 b"fps"|b"fps_real"|b"delta_time"|b"current_time"=>"timing",
                 b"debug_mode"=>"runtime_state",
-                b"game_save_id"=>"filesystem_state",
+                b"game_save_id"|b"program_directory"=>"filesystem_state",
                 b"mouse_x"|b"mouse_y"|b"mouse_button"|b"keyboard_key"|b"keyboard_lastkey"=>"input",
                 b"x"|b"y"|b"id"|b"object_index"|b"sprite_index"|b"image_index"|b"image_speed"|b"visible"|b"image_xscale"=>"instance_state",
                 _=>"other"
