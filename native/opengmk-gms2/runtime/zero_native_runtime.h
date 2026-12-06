@@ -47,7 +47,7 @@ typedef struct {size_t length;char bytes[Z_STRING_BYTES];} ZOwnedString;
 typedef struct {size_t used;ZOwnedString strings[Z_STRING_CAP];} ZStringArena;
 typedef int (*ZLiteralLookup)(void *,uint32_t,const char **,size_t *);
 /* Read-only snapshot, keyed by receiver identity. No fabricated defaults. */
-typedef struct {uint32_t id,object;double x,y;int32_t sprite;double image_index,image_speed,scale_x,scale_y,angle;unsigned visible,has_visual;} ZBuiltinInstance;
+typedef struct {uint32_t id,object;double x,y,depth;int32_t sprite;double image_index,image_speed,scale_x,scale_y,angle;unsigned visible,has_visual;} ZBuiltinInstance;
 typedef struct {uint32_t id,width,height,speed;} ZBuiltinRoom;
 typedef FILE *(*ZTextOpen)(const char *root,const char *path,size_t length);
 typedef struct {
@@ -57,12 +57,25 @@ typedef struct {
 struct ZEventRuntime;
 typedef struct ZContext ZContext;
 typedef int (*ZNativeCall)(ZContext *,const ZValue *,size_t,ZValue *);
+typedef int (*ZInstanceCreateDepth)(ZContext *,double,double,double,uint32_t,ZValue *);
+/* Sparse function-scoped state, owned by a single game session. SIZE_MAX is
+ * reserved for the initialization flag; variable slots come from the VARI table. */
+typedef struct {const void *owner;size_t slot;ZValue value;} ZStaticSlot;
+typedef struct {size_t used;ZStaticSlot slots[1024];} ZStaticStore;
+typedef struct ZMapEntry {ZValue key,value;struct ZMapEntry *next;} ZMapEntry;
+typedef struct {ZMapEntry *entries;int live;} ZMap;
+typedef struct {ZMap slots[128];} ZMapStore;
 struct ZContext {
+    ZMapStore *maps;
+    const size_t *local_aliases; size_t local_alias_count;
+    ZStaticStore *statics;const void *static_owner;
     ZValue *local; size_t local_count; ZValue *global; size_t global_count;
     ZValue *self; size_t self_count; ZValue *other; size_t other_count;
     const ZValue *args; size_t arg_count;
     const ZReceiver *receivers; size_t receiver_count; uint32_t self_id,other_id;
     ZInstanceRegistry *instance_registry; ZWithRuntime *with_runtime;
+    ZInstanceCreateDepth create_depth; /* Host-owned allocation and immediate Create dispatch. */
+    void *instance_host; /* Optional platform-owned dynamic instance allocator. */
     const int32_t *object_parents; size_t object_count; size_t with_base_depth;
     unsigned *error; /* First failure, shared by nested calls. */
     const ZNativeCall *functions; size_t function_count;
@@ -86,6 +99,8 @@ struct ZContext {
     ZStructArena *struct_arena;
     ZStringArena *string_arena;
     ZLiteralLookup literal_lookup;void *literal_user;
+    int (*file_exists)(const char *,const char *,size_t);
+    const char *program_directory; /* Directory containing the imported game files. */
     const char *save_directory;size_t save_directory_length;
     const uint64_t *current_time_ms; /* Host-provided elapsed game time; absent means unsupported. */
     const unsigned *debug_mode; /* Host-provided GameMaker debug-mode flag; absent means unsupported. */
@@ -146,6 +161,10 @@ static inline int z_builtin_state(ZContext *c,unsigned field,ZValue *out){
     if(field==17){
         if(!c->debug_mode)return z_fail(c,Z_ERR_SCOPE);
         *out=(ZValue){.tag=Z_BOOL,.v.i=!!*c->debug_mode};return 1;
+    }
+    if(field==19){
+        if(!c->program_directory)return z_fail(c,Z_ERR_SCOPE);
+        return z_string_intern(c,c->program_directory,strlen(c->program_directory),out);
     }
     if(field==18){
         /* Host provides the actual app-private save directory, including its
@@ -322,6 +341,8 @@ static inline int z_number(ZValue v,double *out){
 }
 /* Explicit caller-provided state, not a live game instance registry. */
 static inline ZValue *z_slot(ZContext *c,int scope,size_t id){
+    if(scope==-7&&id<c->local_alias_count&&c->local_aliases&&c->local_aliases[id])
+        id=c->local_aliases[id]-1;
     if(scope==-7&&c->local&&id<c->local_count)return &c->local[id];
     if(scope==-5&&c->global&&id<c->global_count)return &c->global[id];
     if(scope==-1&&c->self&&id<c->self_count)return &c->self[id];
@@ -329,7 +350,28 @@ static inline ZValue *z_slot(ZContext *c,int scope,size_t id){
     return NULL;
 }
 static inline int z_struct_slot_access(ZContext *,ZValue,size_t,ZValue *,int);
+static inline ZValue *z_static_slot(ZContext *c,size_t id,int create){
+    if(!c->statics||!c->static_owner)return NULL;
+    ZStaticStore *s=c->statics;
+    for(size_t i=0;i<s->used;i++){
+        if(s->slots[i].owner==c->static_owner&&s->slots[i].slot==id)return &s->slots[i].value;
+    }
+    if(!create||s->used==sizeof(s->slots)/sizeof(s->slots[0]))return NULL;
+    ZStaticSlot *entry=&s->slots[s->used++];
+    *entry=(ZStaticSlot){.owner=c->static_owner,.slot=id};
+    return &entry->value;
+}
+static inline int z_static_initialized(ZContext *c,ZValue *out){
+    if(!c->statics||!c->static_owner)return z_fail(c,Z_ERR_SCOPE);
+    *out=z_bool(z_static_slot(c,SIZE_MAX,0)!=NULL);
+    return 1;
+}
 static inline int z_load(ZContext *c,int scope,size_t id,ZValue *out){
+    if(scope==-16){
+        ZValue *p=z_static_slot(c,id,0);
+        if(!p)return z_fail(c,Z_ERR_UNINITIALIZED);
+        *out=*p;return 1;
+    }
     ZValue target=scope==-1?c->struct_self:scope==-2?c->struct_other:(ZValue){0};
     if(target.tag==Z_STRUCT)return z_struct_slot_access(c,target,id,out,0);
     ZValue *p=z_slot(c,scope,id);if(!p)return z_fail(c,Z_ERR_SCOPE);
@@ -351,6 +393,11 @@ static inline int z_arg(ZContext *c,size_t id,ZValue *out){
     *out=c->args[id];return 1;
 }
 static inline int z_store(ZContext *c,int scope,size_t id,ZValue v){
+    if(scope==-16){
+        ZValue *p=z_static_slot(c,id,1);
+        if(!p)return z_fail(c,Z_ERR_SCOPE);
+        *p=v;return 1;
+    }
     ZValue target=scope==-1?c->struct_self:scope==-2?c->struct_other:(ZValue){0};
     if(target.tag==Z_STRUCT)return z_struct_slot_access(c,target,id,&v,1);
     ZValue *p=z_slot(c,scope,id);if(!p)return z_fail(c,Z_ERR_SCOPE);
@@ -566,6 +613,8 @@ static inline int z_truth(ZValue a,int *out){
 Z_COMPARE(z_lt,<) Z_COMPARE(z_le,<=) Z_COMPARE(z_ge,>=) Z_COMPARE(z_gt,>)
 #undef Z_COMPARE
 static inline int z_eq(ZValue a,ZValue b,ZValue *out){
+    if(a.tag==Z_UNDEFINED||b.tag==Z_UNDEFINED){*out=z_bool(a.tag==b.tag);return 1;}
+    if(a.tag==Z_I64&&b.tag==Z_I64){*out=z_bool(a.v.l==b.v.l);return 1;}
     if(a.tag==Z_ASSET&&b.tag==Z_ASSET){*out=z_bool(a.v.str==b.v.str);return 1;}
     double x,y;if(!z_number(a,&x)||!z_number(b,&y))return 0;
     *out=z_bool(x==y);return 1;
@@ -584,7 +633,7 @@ static inline int z_add_ctx(ZContext *c,ZValue a,ZValue b,ZValue *out){
     return z_string_intern(c,temp,nx+ny,out);
 }
 static inline int z_eq_ctx(ZContext *c,ZValue a,ZValue b,ZValue *out){
-    if(a.tag!=Z_STRING&&b.tag!=Z_STRING)return z_eq(a,b,out);
+    if(a.tag==Z_UNDEFINED||b.tag==Z_UNDEFINED||(a.tag!=Z_STRING&&b.tag!=Z_STRING))return z_eq(a,b,out);
     const char *x,*y;size_t nx,ny;
     if(!z_string_view(c,a,&x,&nx)||!z_string_view(c,b,&y,&ny))return 0;
     *out=z_bool(nx==ny&&!memcmp(x,y,nx));return 1;

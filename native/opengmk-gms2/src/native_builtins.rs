@@ -5,6 +5,15 @@ use std::{collections::{BTreeMap,BTreeSet},io::{self,Read,Seek,SeekFrom}};
 impl Builtin{pub fn accepts(self,n:usize)->bool{n>=self.min&&n<=self.max}}
 fn binding(name:&[u8])->Option<Builtin>{
     let (c_name,min,max)=match name{
+        b"steam_initialised"=>("z_builtin_steam_initialised",0,0),
+        b"gpu_pref_query" | b"gpu_pref_apply"=>("z_builtin_gpu_pref_default",0,0),
+        b"string_format"=>("z_builtin_string_format",3,3),
+        b"ds_map_create"=>("z_builtin_ds_map_create",0,0),
+        b"ds_map_destroy"=>("z_builtin_ds_map_destroy",1,1),
+        b"ds_map_exists"=>("z_builtin_ds_map_exists",2,2),
+        b"ds_map_set"=>("z_builtin_ds_map_set",3,3),
+        b"ord"=>("z_builtin_ord",1,1),
+        b"file_exists"=>("z_builtin_file_exists",1,1),
         b"file_text_open_append"=>("z_builtin_file_text_open_append",1,1),
         b"file_text_open_write"=>("z_builtin_file_text_open_write",1,1),
         b"file_text_close"=>("z_builtin_file_text_close",1,1),
@@ -43,6 +52,7 @@ fn binding(name:&[u8])->Option<Builtin>{
         b"array_resize"=>("z_builtin_array_resize",2,2),
         b"array_delete"=>("z_builtin_array_delete",3,3),
         b"array_insert"=>("z_builtin_array_insert",3,64),
+        b"instance_create_depth"=>("z_builtin_instance_create_depth",4,4),
         b"instance_activate_object"=>("z_builtin_instance_activate_object",1,1),
         b"instance_exists"=>("z_builtin_instance_exists",1,1),
         b"instance_number"=>("z_builtin_instance_number",1,1),
@@ -169,6 +179,11 @@ pub fn resolve(form:&Form,r:&mut(impl Read+Seek),entries:&[CodeEntry],sym:&Resol
 #[cfg(test)]mod tests{
     use super::*;
     #[test]fn exact_and_arity(){
+        for name in [b"gpu_pref_query",b"gpu_pref_apply"]{
+            let gpu=binding(name).unwrap();
+            assert!(gpu.accepts(0));
+            assert!(!gpu.accepts(1));
+        }
         assert!(binding(b"abs").unwrap().accepts(1));
         assert!(!binding(b"abs").unwrap().accepts(2));
         assert!(binding(b"min").unwrap().accepts(3));
@@ -178,5 +193,7 @@ pub fn resolve(form:&Form,r:&mut(impl Read+Seek),entries:&[CodeEntry],sym:&Resol
         assert!(!binding(b"lengthdir_x").unwrap().accepts(1));
         assert!(binding(b"variable_instance_exists").unwrap().accepts(2));
         assert!(!binding(b"variable_instance_exists").unwrap().accepts(1));
+        assert!(binding(b"instance_create_depth").unwrap().accepts(4));
+        assert!(!binding(b"instance_create_depth").unwrap().accepts(3));
     }
 }

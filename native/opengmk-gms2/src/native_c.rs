@@ -3,7 +3,7 @@
 //! This ABI is experimental: no GameMaker semantic equivalence is claimed.
 use crate::{invalid,Form,bytecode::{self,Instruction},ir::{self,Op,Ty,Literal,Arithmetic,Branch},symbols::Resolution};
 use std::{io::{self,Read,Seek,SeekFrom},collections::{BTreeMap,BTreeSet,VecDeque},fmt::Write};
-fn valid_scope(scope:i16)->bool{matches!(scope,-1|-2|-5|-7)}
+fn valid_scope(scope:i16)->bool{matches!(scope,-1|-2|-5|-7|-16)}
 // BC17 builtin-scope references can still address ordinary self variables.
 // VARI.varID classifies the declaration; storage in this diagnostic ABI is
 // dense by VARI table index, consistently with normal self loads/stores.
@@ -31,12 +31,15 @@ fn effects(op:&Op,symbols:&Resolution)->io::Result<(usize,usize)>{
     Ok(match op{
         Op::Constant(_)=> (0,1),
         Op::Load{symbol,scope} if ((*scope==-9&&symbol.mode==0xa0)||(*scope==0&&symbol.mode==0x80))&&(receiver_slot(*symbol,symbols)||receiver_field(*symbol,symbols).is_some())=>(1,1),
-        Op::Store{symbol,scope:0,source:Ty::Variant|Ty::Bool,destination:Ty::Variant|Ty::Int} if symbol.mode==0x80&&receiver_slot(*symbol,symbols)=>(2,0),
+        Op::Store{symbol,scope:0,source:Ty::Long,destination:Ty::Variant}
+        |Op::Store{symbol,scope:0,source:Ty::Variant|Ty::Bool,destination:Ty::Variant|Ty::Int} if symbol.mode==0x80&&receiver_slot(*symbol,symbols)=>(2,0),
         // Legacy one-dimensional array form: scope and index are on stack.
         Op::Load{symbol,scope:0} if symbol.mode==0=>(2,1),
         Op::Store{symbol,scope:0,source:Ty::Variant,destination:Ty::Variant|Ty::Int} if symbol.mode==0&&!symbols.argument_arrays.contains(&symbol.symbol)=>(3,0),
         Op::SymbolValue(s) if s.kind==crate::symbols::Kind::Function&&s.mode==0=>(0,1),
         // pushref.i produces a Variant-width reference, not an integer.
+        Op::Extended{id:-6,operand:None,..}=>(0,1),
+        Op::Extended{id:-7,operand:None,..}=>(0,0),
         Op::Extended{id:-11,operand:Some(_),symbol:None}=>(0,1),
         Op::Extended{id:-11,operand:Some(_),symbol:Some(s)} if s.kind==crate::symbols::Kind::Function=>(0,1),
         Op::Load{symbol,scope} if symbol.mode==0xa0&&(*scope==-15&&(symbols.argument_indices.contains_key(&symbol.symbol)||symbols.argument_counts.contains(&symbol.symbol))||*scope==-6&&(symbols.builtin_arguments.contains_key(&symbol.symbol)||symbols.builtin_argument_counts.contains(&symbol.symbol)||symbols.builtin_state.contains_key(&symbol.symbol)||builtin_scope_self_slot(*symbol,symbols).is_some())||valid_scope(*scope))=>(0,1),
@@ -84,7 +87,7 @@ fn produced_width(op:&Op)->u8{match op{
     Op::Extended{id:-11,..}|Op::Load{..}=>16,
     Op::Call{..}|Op::DynamicCall{..}=>16,
     Op::Convert{to,..}|Op::Neg(to)|Op::Not(to)=>width(*to),
-    Op::Compare{..}=>4,
+    Op::Compare{..}|Op::Extended{id:-6,..}=>4,
     // BC17 numeric binary result stack width follows encoded type precedence:
     // Variant > Double/Int64 > Int32/Bool. This is VM storage width, not
     // sizeof(ZValue) or the runtime numeric tag. Keep unverified string and
@@ -207,6 +210,10 @@ pub fn emit_at(ins:&[Instruction],base:u64,symbols:&Resolution,name:&str,entry:u
             copies.insert(pc,plan);
             match plan{ShufflePlan::Copy(n)=>(0,n),ShufflePlan::Swap{..}|ShufflePlan::Noop=>(0,0)}
         }else{effects(op,symbols)?};
+        if matches!(op,Op::Branch{kind:Branch::EnterContext,..})&&before.last()==Some(&STACKTOP_SELECTOR){
+            if before.len()<2||before[before.len()-2]!=16{return Err(invalid("with stacktop requires a Variant receiver"))}
+            p+=1;
+        }
         if array_stacktop(op,&before)?{
             if matches!(op,Op::Load{symbol,..} if symbols.argument_arrays.contains(&symbol.symbol)){return Err(invalid("invalid stacktop argument array selector"))}
             stacktop_arrays.insert(pc);p+=1;
@@ -240,7 +247,9 @@ pub fn emit_at(ins:&[Instruction],base:u64,symbols:&Resolution,name:&str,entry:u
         }
     }
     let try_state=if protected.is_empty(){""}else{" size_t active_try=SIZE_MAX;"};
-    let mut s=format!("int {name}(ZContext *ctx,ZValue *out) {{\n    ZValue v[{}]; int truth;{try_state}\n    goto L{entry};\n",max_depth.max(1));
+    let has_statics=depths.keys().any(|pc|matches!(nodes.get(pc),Some((Op::Extended{id:-6|-7,..}|Op::Load{scope:-16,..}|Op::Store{scope:-16,..},_))));
+    let static_scope=if has_statics{"static char static_owner; ctx->static_owner=&static_owner;"}else{""};
+    let mut s=format!("int {name}(ZContext *ctx,ZValue *out) {{\n    ZValue v[{}]; int truth;{try_state}{static_scope}\n    goto L{entry};\n",max_depth.max(1));
     for (&pc,&d) in &depths{
         if pc==stream_end{
             writeln!(s,"L{pc}:;\n    *out=z_undefined();return 1;").unwrap();
@@ -270,6 +279,8 @@ pub fn emit_at(ins:&[Instruction],base:u64,symbols:&Resolution,name:&str,entry:u
                 }
             },
             Op::SymbolValue(reference)=>writeln!(s,"    v[{d}]=z_function(UINT32_C({}));",reference.symbol).unwrap(),
+            Op::Extended{id:-6,operand:None,..}=>writeln!(s,"    if(!z_static_initialized(ctx,&v[{d}]))return 0;").unwrap(),
+            Op::Extended{id:-7,operand:None,..}=>writeln!(s,"    if(!z_store(ctx,-16,SIZE_MAX,z_bool(1)))return 0;").unwrap(),
             Op::Extended{id:-11,operand:Some(raw),symbol:None}=>writeln!(s,"    v[{d}]=z_asset(UINT32_C({raw}));").unwrap(),
             Op::Extended{id:-11,symbol:Some(reference),..}=>writeln!(s,"    v[{d}]=z_function(UINT32_C({}));",reference.symbol).unwrap(),
             Op::Load{symbol,scope} if (*scope==-9&&symbol.mode==0xa0)||(*scope==0&&symbol.mode==0x80)=>{
@@ -338,7 +349,8 @@ pub fn emit_at(ins:&[Instruction],base:u64,symbols:&Resolution,name:&str,entry:u
                 writeln!(s,"    if(!z_truth(v[{}],&truth))return z_fail(ctx,Z_ERR_CONDITION);\n    if({negate}truth)goto L{target};",d-1).unwrap();
             },
             Op::Branch{kind:Branch::EnterContext,target}=>{
-                writeln!(s,"    int with_entered_{pc}; if(!z_with_enter(ctx,v[{}],&with_entered_{pc}))return 0; if(!with_entered_{pc})goto L{target};",d-1).unwrap();
+                let slot=if widths[&pc].last()==Some(&STACKTOP_SELECTOR){d-2}else{d-1};
+                writeln!(s,"    int with_entered_{pc}; if(!z_with_enter(ctx,v[{}],&with_entered_{pc}))return 0; if(!with_entered_{pc})goto L{target};",slot).unwrap();
             },
             Op::Branch{kind:Branch::LeaveContext,target}=>{
                 writeln!(s,"    int with_more_{pc}; if(!z_with_next(ctx,&with_more_{pc}))return 0; if(with_more_{pc})goto L{target};").unwrap();
@@ -412,6 +424,9 @@ pub fn audit(form:&Form,r:&mut(impl Read+Seek),symbols:&Resolution)->io::Result<
         let s=emit(&i,0,&Resolution::default(),"zero_with_loop").unwrap();
         assert!(s.contains("z_with_enter(ctx,v[0]"));
         assert!(s.contains("z_with_next(ctx"));
+        let i=read(&[0xff02fff5,7,0x840ffff7,0xba000002,0xbb000000,0x9d000000]);
+        let s=emit(&i,0,&Resolution::default(),"zero_with_stacktop").unwrap();
+        assert!(s.contains("z_with_enter(ctx,v[0]"));
         let i=read(&[0xbbf00000,0x9d000000]);
         let s=emit(&i,0,&Resolution::default(),"zero_with_break").unwrap();
         assert!(s.contains("z_with_exit(ctx)"));

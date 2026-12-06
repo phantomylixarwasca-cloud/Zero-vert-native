@@ -4,6 +4,7 @@
 #define ZERO_NATIVE_BUILTINS_H
 #include "zero_native_runtime.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <inttypes.h>
 #include <time.h>
 
@@ -11,6 +12,22 @@
  * reentrant calendar functions, also when compiling callers in C11 mode. */
 extern struct tm *localtime_r(const time_t *,struct tm *);
 extern struct tm *gmtime_r(const time_t *,struct tm *);
+/* Android and the Linux test host keep the device selected by the graphics
+ * driver. Neither host sets a Windows GPU preference or requests a relaunch. */
+static inline int z_builtin_gpu_pref_default(ZContext *c,const ZValue *args,size_t n,ZValue *out){
+    (void)args;
+    if(n)return z_fail(c,Z_ERR_CALL);
+    *out=z_i32(0);
+    return 1;
+}
+/* The standalone host has no initialized Steam client. Returning false lets
+ * the game's own platform selection choose its offline implementation. */
+static inline int z_builtin_steam_initialised(ZContext *c,const ZValue *args,size_t n,ZValue *out){
+    (void)args;
+    if(n)return z_fail(c,Z_ERR_CALL);
+    *out=z_bool(0);
+    return 1;
+}
 static inline int z_math_arg(ZValue v,double *x){return z_number(v,x)&&isfinite(*x);}
 static inline int z_math_result(ZContext *c,double x,ZValue *out){
     if(!isfinite(x))return z_fail(c,Z_ERR_VALUE);
@@ -55,6 +72,16 @@ static inline int z_text_open(ZContext *c,const ZValue *a,size_t n,ZValue *out,i
         break;
     }
     return 1;
+}
+static inline int z_builtin_file_exists(ZContext *c,const ZValue *a,size_t n,ZValue *out){
+    if(n!=1||!a)return z_fail(c,Z_ERR_CALL);
+    if(!c->file_exists||!c->program_directory||!c->save_directory)return z_fail(c,Z_ERR_SCOPE);
+    const char *path;size_t length;
+    if(!z_string_view(c,a[0],&path,&length))return 0;
+    int found=c->file_exists(c->save_directory,path,length);
+    if(found==0)found=c->file_exists(c->program_directory,path,length);
+    if(found<0)return z_fail(c,Z_ERR_FRAME);
+    *out=z_bool(found);return 1;
 }
 static inline int z_builtin_file_text_open_write(ZContext *c,const ZValue *a,size_t n,ZValue *out){
     return z_text_open(c,a,n,out,0);
@@ -211,6 +238,95 @@ Z_TYPE_PRED(is_int32,Z_I32)
 Z_TYPE_PRED(is_int64,Z_I64)
 #undef Z_TYPE_PRED
 /* Numeric-to-string subset. Non-numeric compound values are not serialized. */
+static inline void z_map_clear_entries(ZMap *map){
+    while(map->entries){
+        ZMapEntry *entry=map->entries;
+        map->entries=entry->next;free(entry);
+    }
+}
+static inline void z_maps_cleanup(ZMapStore *maps){
+    for(size_t i=0;i<128;i++){z_map_clear_entries(&maps->slots[i]);maps->slots[i].live=0;}
+}
+static inline int z_builtin_ds_map_create(ZContext *c,const ZValue *a,size_t n,ZValue *out){
+    (void)a;
+    if(n)return z_fail(c,Z_ERR_CALL);
+    if(!c->maps)return z_fail(c,Z_ERR_SCOPE);
+    for(int i=0;i<128;i++)if(!c->maps->slots[i].live){
+        c->maps->slots[i].live=1;*out=z_i32(i);return 1;
+    }
+    return z_fail(c,Z_ERR_FRAME);
+}
+static inline ZMap *z_map_get(ZContext *c,ZValue id){
+    ZValue index;
+    if(!c->maps||!z_to_int(id,&index)||index.v.i<0||index.v.i>=128)return NULL;
+    ZMap *map=&c->maps->slots[index.v.i];return map->live?map:NULL;
+}
+static inline int z_builtin_ds_map_destroy(ZContext *c,const ZValue *a,size_t n,ZValue *out){
+    if(n!=1||!a)return z_fail(c,Z_ERR_CALL);
+    ZMap *map=z_map_get(c,a[0]);if(!map)return z_fail(c,Z_ERR_VALUE);
+    z_map_clear_entries(map);map->live=0;*out=z_undefined();return 1;
+}
+static inline int z_map_find(ZContext *c,ZMap *map,ZValue key,ZMapEntry **entry){
+    if(key.tag!=Z_STRING&&key.tag!=Z_I64){double number;if(!z_math_arg(key,&number))return z_fail(c,Z_ERR_VALUE);}
+    for(*entry=map->entries;*entry;*entry=(*entry)->next){
+        ZValue other=(*entry)->key,same;
+        if((key.tag==Z_STRING)!=(other.tag==Z_STRING))continue;
+        if((key.tag==Z_I64)!=(other.tag==Z_I64)){
+            ZValue integer=key.tag==Z_I64?key:other,number=key.tag==Z_I64?other:key;
+            double value;
+            if(!z_number(number,&value)||value < -0x1p63||value >= 0x1p63||trunc(value)!=value)continue;
+            same=z_bool(integer.v.l==(int64_t)value);
+        }else if(!z_eq_ctx(c,key,other,&same))return z_fail(c,Z_ERR_VALUE);
+        if(same.v.i)break;
+    }
+    return 1;
+}
+static inline int z_builtin_ds_map_exists(ZContext *c,const ZValue *a,size_t n,ZValue *out){
+    if(n!=2||!a)return z_fail(c,Z_ERR_CALL);
+    ZMap *map=z_map_get(c,a[0]);if(!map)return z_fail(c,Z_ERR_VALUE);
+    ZMapEntry *entry;if(!z_map_find(c,map,a[1],&entry))return 0;
+    *out=z_bool(entry!=NULL);return 1;
+}
+static inline int z_builtin_ds_map_set(ZContext *c,const ZValue *a,size_t n,ZValue *out){
+    if(n!=3||!a)return z_fail(c,Z_ERR_CALL);
+    ZMap *map=z_map_get(c,a[0]);if(!map)return z_fail(c,Z_ERR_VALUE);
+    ZMapEntry *entry;if(!z_map_find(c,map,a[1],&entry))return 0;
+    if(!entry){
+        entry=malloc(sizeof *entry);if(!entry)return z_fail(c,Z_ERR_FRAME);
+        entry->key=a[1];entry->next=map->entries;map->entries=entry;
+    }
+    entry->value=a[2];*out=z_undefined();return 1;
+}
+static inline int z_builtin_ord(ZContext *c,const ZValue *a,size_t n,ZValue *out){
+    if(n!=1||!a)return z_fail(c,Z_ERR_CALL);
+    const char *text;size_t length;
+    if(!z_string_view(c,a[0],&text,&length))return 0;
+    const unsigned char *p=(const unsigned char *)text;
+    if(!length||p[0]<128){*out=z_i32(length?p[0]:0);return 1;}
+    unsigned lead=p[0],width;uint32_t scalar,min;
+    if(lead>=194&&lead<=223){width=2;scalar=lead&31;min=128;}
+    else if(lead>=224&&lead<=239){width=3;scalar=lead&15;min=2048;}
+    else if(lead>=240&&lead<=244){width=4;scalar=lead&7;min=65536;}
+    else return z_fail(c,Z_ERR_VALUE);
+    if(length<width)return z_fail(c,Z_ERR_VALUE);
+    for(unsigned i=1;i<width;i++){
+        if((p[i]&192)!=128)return z_fail(c,Z_ERR_VALUE);
+        scalar=scalar*64+(p[i]&63);
+    }
+    if(scalar<min||scalar>0x10ffff||(scalar>=0xd800&&scalar<=0xdfff))return z_fail(c,Z_ERR_VALUE);
+    *out=z_i32((int32_t)scalar);return 1;
+}
+static inline int z_builtin_string_format(ZContext *c,const ZValue *a,size_t n,ZValue *out){
+    if(n!=3||!a)return z_fail(c,Z_ERR_CALL);
+    double number;ZValue left,dec;
+    if(!z_math_arg(a[0],&number)||!z_to_int(a[1],&left)||!z_to_int(a[2],&dec))return z_fail(c,Z_ERR_VALUE);
+    int places=dec.v.i,whole=left.v.i;
+    if(whole<0||places<0||whole>=Z_STRING_BYTES||places>=Z_STRING_BYTES)return z_fail(c,Z_ERR_VALUE);
+    int width=whole+(places?places+1:0);
+    char temp[Z_STRING_BYTES];int len=snprintf(temp,sizeof temp,"%*.*f",width,places,number);
+    if(len<0||(size_t)len>=sizeof temp)return z_fail(c,Z_ERR_VALUE);
+    return z_string_intern(c,temp,(size_t)len,out);
+}
 static inline int z_builtin_string(ZContext *c,const ZValue *a,size_t n,ZValue *out){
     if(n!=1||!a)return z_fail(c,Z_ERR_CALL);
     if(a[0].tag==Z_STRING){*out=a[0];return 1;}
@@ -344,6 +460,20 @@ static inline int z_query_instances(ZContext *c,ZValue target,size_t ordinal,siz
         ++*count;
     }
     return 1;
+}
+/* GameMaker argument order: x, y, depth, object asset. Allocation, receiver
+ * storage and immediate Create-event dispatch belong to the platform host. */
+static inline int z_builtin_instance_create_depth(ZContext *c,const ZValue *a,size_t n,ZValue *out){
+    if(!a||n!=4)return z_fail(c,Z_ERR_CALL);
+    if(!c->create_depth)return z_fail(c,Z_ERR_SCOPE);
+    if(a[3].tag!=Z_ASSET||(a[3].v.str>>24)!=0)return z_fail(c,Z_ERR_VALUE);
+    if(!c->object_parents||!c->object_count)return z_fail(c,Z_ERR_SCOPE);
+    uint32_t object=a[3].v.str&UINT32_C(0x00ffffff);
+    if(object>=c->object_count)return z_fail(c,Z_ERR_VALUE);
+    double x,y,depth;
+    if(!z_number(a[0],&x)||!z_number(a[1],&y)||!z_number(a[2],&depth)||
+       !isfinite(x)||!isfinite(y)||!isfinite(depth))return z_fail(c,Z_ERR_VALUE);
+    return c->create_depth(c,x,y,depth,object,out);
 }
 static inline int z_builtin_instance_activate_object(ZContext *c,const ZValue *a,size_t n,ZValue *out){
     if(!a||n!=1)return z_fail(c,Z_ERR_CALL);

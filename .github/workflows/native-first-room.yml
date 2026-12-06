@@ -1,0 +1,81 @@
+name: Native first-room integration
+on:
+  workflow_dispatch:
+    inputs:
+      reference_url:
+        description: "Google Drive share link for the ZIP containing data.win"
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  original-first-room:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install private game-data downloader
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --disable-pip-version-check gdown==5.2.0
+      - name: Retrieve and verify the user-provided ZIP
+        env:
+          REFERENCE_URL: ${{ inputs.reference_url }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/zero-first-room"
+          mkdir -m 700 -p "$dir"
+          "$RUNNER_TEMP/venv/bin/python" -m gdown "$REFERENCE_URL" -O "$dir/reference.zip" --quiet
+          python3 - "$dir" <<'PY'
+          import sys, zipfile, pathlib, hashlib
+          root=pathlib.Path(sys.argv[1])
+          with zipfile.ZipFile(root/'reference.zip') as z:
+              candidates=[n for n in z.namelist() if n.lower()=='data.win']
+              if len(candidates)!=1:
+                  raise SystemExit('Expected exactly one data.win at the ZIP root')
+              with z.open(candidates[0]) as src, (root/'data.win').open('wb') as dst:
+                  while True:
+                      b=src.read(8*1024*1024)
+                      if not b: break
+                      dst.write(b)
+          h=hashlib.sha256()
+          with (root/'data.win').open('rb') as f:
+              for b in iter(lambda:f.read(8*1024*1024),b''): h.update(b)
+          digest=h.hexdigest()
+          expected='169cdb80a94561b311a6a1e0e9b86f4fcd1235f332829a0693701ccb2e348092'
+          print('data.win bytes:',(root/'data.win').stat().st_size)
+          print('data.win SHA-256:',digest)
+          if digest!=expected:
+              raise SystemExit('The Drive file is not the same data.win build as the user upload')
+          PY
+      - name: Generate the original-room native diagnostic
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/zero-first-room"
+          cargo run --release --manifest-path native/opengmk-gms2/Cargo.toml --example emit_private_linked -- "$dir/data.win" "$dir/generated.c" > "$dir/report"
+          grep -E 'private GEN8 startup|private placed phase|private startup' "$dir/report" || true
+      - name: Compile the generated original-room diagnostic
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/zero-first-room"
+          gcc -O0 -std=c11 -w -I native/opengmk-gms2/runtime "$dir/generated.c" -lm -o "$dir/first-room"
+          mkdir -m 700 "$dir/saves"
+      - name: Execute original first-room Create and Step diagnostics
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          dir="$RUNNER_TEMP/zero-first-room"
+          timeout 90s "$dir/first-room" "$dir/data.win" "$dir/saves/" 2>&1 | tee "$dir/trace"
+          status=${PIPESTATUS[0]}
+          echo "Original first-room diagnostic exit code: $status"
+          echo "This trace is diagnostic only; it is not gameplay or APK validation."
+      - name: Publish diagnostic logs only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zero-sievert-first-room-diagnostic
+          path: |
+            ${{ runner.temp }}/zero-first-room/report
+            ${{ runner.temp }}/zero-first-room/trace
+          if-no-files-found: ignore
+          retention-days: 3
