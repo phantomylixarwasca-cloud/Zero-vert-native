@@ -58,7 +58,12 @@ struct ZEventRuntime;
 typedef struct ZContext ZContext;
 typedef int (*ZNativeCall)(ZContext *,const ZValue *,size_t,ZValue *);
 typedef int (*ZInstanceCreateDepth)(ZContext *,double,double,double,uint32_t,ZValue *);
+/* Sparse function-scoped state, owned by a single game session. SIZE_MAX is
+ * reserved for the initialization flag; variable slots come from the VARI table. */
+typedef struct {const void *owner;size_t slot;ZValue value;} ZStaticSlot;
+typedef struct {size_t used;ZStaticSlot slots[1024];} ZStaticStore;
 struct ZContext {
+    ZStaticStore *statics;const void *static_owner;
     ZValue *local; size_t local_count; ZValue *global; size_t global_count;
     ZValue *self; size_t self_count; ZValue *other; size_t other_count;
     const ZValue *args; size_t arg_count;
@@ -338,7 +343,28 @@ static inline ZValue *z_slot(ZContext *c,int scope,size_t id){
     return NULL;
 }
 static inline int z_struct_slot_access(ZContext *,ZValue,size_t,ZValue *,int);
+static inline ZValue *z_static_slot(ZContext *c,size_t id,int create){
+    if(!c->statics||!c->static_owner)return NULL;
+    ZStaticStore *s=c->statics;
+    for(size_t i=0;i<s->used;i++){
+        if(s->slots[i].owner==c->static_owner&&s->slots[i].slot==id)return &s->slots[i].value;
+    }
+    if(!create||s->used==sizeof(s->slots)/sizeof(s->slots[0]))return NULL;
+    ZStaticSlot *entry=&s->slots[s->used++];
+    *entry=(ZStaticSlot){.owner=c->static_owner,.slot=id};
+    return &entry->value;
+}
+static inline int z_static_initialized(ZContext *c,ZValue *out){
+    if(!c->statics||!c->static_owner)return z_fail(c,Z_ERR_SCOPE);
+    *out=z_bool(z_static_slot(c,SIZE_MAX,0)!=NULL);
+    return 1;
+}
 static inline int z_load(ZContext *c,int scope,size_t id,ZValue *out){
+    if(scope==-16){
+        ZValue *p=z_static_slot(c,id,0);
+        if(!p)return z_fail(c,Z_ERR_UNINITIALIZED);
+        *out=*p;return 1;
+    }
     ZValue target=scope==-1?c->struct_self:scope==-2?c->struct_other:(ZValue){0};
     if(target.tag==Z_STRUCT)return z_struct_slot_access(c,target,id,out,0);
     ZValue *p=z_slot(c,scope,id);if(!p)return z_fail(c,Z_ERR_SCOPE);
@@ -360,6 +386,11 @@ static inline int z_arg(ZContext *c,size_t id,ZValue *out){
     *out=c->args[id];return 1;
 }
 static inline int z_store(ZContext *c,int scope,size_t id,ZValue v){
+    if(scope==-16){
+        ZValue *p=z_static_slot(c,id,1);
+        if(!p)return z_fail(c,Z_ERR_SCOPE);
+        *p=v;return 1;
+    }
     ZValue target=scope==-1?c->struct_self:scope==-2?c->struct_other:(ZValue){0};
     if(target.tag==Z_STRUCT)return z_struct_slot_access(c,target,id,&v,1);
     ZValue *p=z_slot(c,scope,id);if(!p)return z_fail(c,Z_ERR_SCOPE);
