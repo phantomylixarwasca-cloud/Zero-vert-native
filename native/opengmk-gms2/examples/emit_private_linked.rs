@@ -303,24 +303,41 @@ fn main()->io::Result<()>{
     let mut emitted=closed.clone();
     for key in &event_ready{emitted.extend(plans[key].0.iter().copied());}
     let mut probe_functions=BTreeSet::new();
-    for i in &rooms[startup_index].instances {
-        let Some(obj)=i.object else {continue};
-        let Some(owner)=phase_owners[&(obj,0,0)] else{continue};
-        for &id in &object_table.records[owner].events[&(0,0)] {
-            let key=key_for(id)?;
-            if let Some(c)=compiled.get(&key) {
-                emitted.insert(key);
-                for &(sym,n) in &c.deps {
-                    if let Some(t)=targets.get(&sym).filter(|t|compiled.contains_key(t)&&accepts_arity(t,n)) {
-                        probe_functions.insert(*t);
-                        emitted.insert(*t);
+    // Runtime dispatch can select a supported path through a handler whose
+    // other branches have unresolved dependencies. Preserve the real failures
+    // at the call site and keep the static coverage report conservative.
+    let mut pending=Vec::new();
+    let mut pending_objects:Vec<_>=rooms[startup_index].instances.iter().filter_map(|i|i.object).collect();
+    let mut visited_objects=BTreeSet::new();
+    let mut traced_events=BTreeSet::new();
+    let mut visited_code=BTreeSet::new();
+    loop {
+        while let Some(obj)=pending_objects.pop(){
+            if !visited_objects.insert(obj){continue}
+            for &(kind,sub) in &phases[..4]{
+                let Some(owner)=phase_owners[&(obj,kind,sub)] else{continue};
+                if !traced_events.insert((owner,kind,sub)){continue}
+                for &id in &object_table.records[owner].events[&(kind,sub)]{
+                    let key=key_for(id)?;
+                    if compiled.contains_key(&key)&&accepts_arity(&key,0){
+                        emitted.insert(key);
+                        pending.push(key);
+                    }else{
+                        println!("startup event unavailable: object={owner} kind={kind} subtype={sub} code={id} rejection={:?}",rejected.get(&key));
                     }
                 }
             }
         }
-    }
-    let mut pending:Vec<_>=probe_functions.iter().copied().collect();
-    while let Some(key)=pending.pop() {
+        let Some(key)=pending.pop() else{break};
+        if !visited_code.insert(key){continue}
+        let candidate=&compiled[&key];
+        if candidate.deps.iter().any(|(s,_)|builtins.get(s).is_some_and(|b|b.c_name=="z_builtin_instance_create_depth")){
+            for value in candidate.src.split("z_asset(UINT32_C(").skip(1){
+                if let Some(object)=value.split(')').next().and_then(|v|v.parse::<usize>().ok()).filter(|&v|v<object_table.records.len()){
+                    pending_objects.push(object);
+                }
+            }
+        }
         for occurrence in compiled[&key].src.split("z_function(UINT32_C(").skip(1){
             let Some(symbol)=occurrence.split(')').next().and_then(|v|v.parse::<usize>().ok()) else{continue};
             if let Some(t)=targets.get(&symbol).filter(|t|compiled.contains_key(t)){
@@ -387,8 +404,8 @@ fn main()->io::Result<()>{
                 all_compiled&=compiled.contains_key(&k);
                 let ready=event_ready.contains(&(object,kind,sub));
                 all_closed&=ready;
-                let trace_create=kind==0&&sub==0&&rooms[startup_index].instances.iter().filter_map(|i|i.object).any(|obj|phase_owners[&(obj,kind,sub)]==Some(object));
-                actions.push(if ready||trace_create&&emitted.contains(&k)&&accepts_arity(&k,0){Some(compiled[&k].id)}else{None});
+                let traced=traced_events.contains(&(object,kind,sub));
+                actions.push(if ready||traced&&emitted.contains(&k)&&accepts_arity(&k,0){Some(compiled[&k].id)}else{None});
             }
             let counts=event_counts.entry(kind).or_default();
             counts.0+=1;counts.1+=usize::from(all_compiled);counts.2+=usize::from(all_closed);
@@ -420,8 +437,8 @@ fn main()->io::Result<()>{
             writeln!(out,"builtin_instances[{i}]=(ZBuiltinInstance){{.id={id}u,.object={obj},.x={x},.y={y},.depth=0,.sprite={sprite},.image_index={image_index},.image_speed={image_speed:e},.scale_x={sx:e},.scale_y={sy:e},.angle={angle:e},.visible={},.has_visual=1}};receivers[{i}]=(ZReceiver){{.id={id}u,.slots=state+(size_t){i}*SLOTS,.count=SLOTS,.present=instance_present+(size_t){i}*SLOTS,.present_count=SLOTS}};good=good&&z_instances_add(&live,(ZInstance){{.id={id}u,.object={obj},.x={x},.y={y},.depth=0,.state=state+(size_t){i}*SLOTS}});",usize::from(*visible))?;
         }
         writeln!(out,"unsigned char present[SLOTS]={{0}};unsigned debug_mode=0;ZArrayArena array_arena={{0}};ZStringArena strings={{0}};ZStructArena structs={{0}};ZWithRuntime with_runtime={{0}};ZTextFiles text_files={{.open_write=z_open_save_text,.open_append=z_append_save_text}};FILE *debug_output=tmpfile();if(!debug_output){{free(receivers);free(builtin_instances);free(state);free(globals);free(instance_present);return 0;}}const double fixture_gui_size[2]={{640.0,360.0}};uint64_t elapsed=0;size_t fuel=1000000;unsigned error=0;ZContext base={{.receivers=receivers,.receiver_count=HOST_CAP,.builtin_instances=builtin_instances,.builtin_instance_count=HOST_CAP,.builtin_room=&builtin_room,.save_directory=game_save_directory,.save_directory_length=game_save_length,.file_exists=z_game_file_exists,.program_directory=game_directory[0]?game_directory:NULL,.launch_argv=&game_executable,.launch_argc=1,.text_files=&text_files,.debug_output=debug_output,.gui_size=fixture_gui_size,.literal_lookup=z_literal_table_lookup,.literal_user=&literals,.instance_names=instance_names,.instance_name_count=INSTANCE_NAMES,.current_time_ms=&elapsed,.debug_mode=&debug_mode,.instance_registry=&live,.with_runtime=&with_runtime,.object_parents=parents,.object_count=event_runtime.object_count,.array_arena=&array_arena,.string_arena=&strings,.struct_arena=&structs,.global=globals,.global_count=SLOTS,.global_names=global_names,.global_name_count=GLOBAL_NAMES,.global_present=present,.global_present_count=SLOTS,.functions=funcs,.function_count=FUNCS,.fuel=&fuel,.error=&error}};ZInstanceHost instance_host={{0}};good=good&&z_instance_host_bind(&instance_host,&base,&event_runtime,receivers,builtin_instances,state,instance_present,HOST_CAP,SLOTS);")?;
-        writeln!(out,"ZFrameStats startup={{0}};int create_ok=good&&z_frame_phase(&live,&event_runtime,&base,&startup,0,0);unsigned create_error=error;size_t create_dispatched=startup.dispatched;int startup_step_ok=0;if(create_ok){{startup_step_ok=z_frame_step(&live,&event_runtime,&base,&startup);}}printf(\"Private original room startup fixture: room={ri} expected_create_blocked={create_blocked} create_ok=%d create_dispatched=%zu create_error=%u step_ok=%d frames=%zu failed_kind=%u failed_id=%u final_error=%u dynamic_host=1\\n\",create_ok,create_dispatched,create_error,startup_step_ok,startup.frames,startup.failed_kind,startup.failed_id,error);if({create_blocked}>0)good=good&&!create_ok&&create_dispatched==0;else good=good&&create_ok;")?;
-        writeln!(out,"/* Step fixture retains spawned instances but resets receiver/global values. */for(size_t k=0;k<(size_t)HOST_CAP*SLOTS;k++)state[k]=z_i32(0);for(size_t i=0;i<HOST_CAP;i++)if(receivers[i].id)memset(receivers[i].present,1,SLOTS);for(size_t k=0;k<SLOTS;k++)globals[k]=z_i32(0);memset(present,1,sizeof present);array_arena.used=0;strings.used=0;structs.used=0;error=0;fuel=1000000;ZFrameStats stats={{0}};if(good){{for(size_t frame=0;frame<3;frame++){{elapsed=builtin_room.speed?(uint64_t)frame*1000/builtin_room.speed:0;if(!z_frame_step(&live,&event_runtime,&base,&stats))break;}}}}printf(\"Private original room step fixture: room={ri} instances=%d expected_blocked={blocked} frames=%zu phases=%zu dispatched=%zu implicit=%zu stopped=%u error=%u failed_id=%u failed_subtype=%u spawned_instances_included=1\\n\",N,stats.frames,stats.phases,stats.dispatched,stats.implicit,stats.stopped,error,stats.failed_id,stats.failed_subtype);if({blocked}>0)good=good&&stats.stopped&&stats.frames==0;z_text_cleanup(&text_files);fclose(debug_output);free(receivers);free(builtin_instances);free(state);free(globals);free(instance_present);return good;}}")?;
+        writeln!(out,"ZFrameStats startup={{0}};int create_ok=good&&z_frame_phase(&live,&event_runtime,&base,&startup,0,0);unsigned create_error=error;size_t create_dispatched=startup.dispatched;int startup_step_ok=0;if(create_ok){{startup_step_ok=z_frame_step(&live,&event_runtime,&base,&startup);}}printf(\"Private original room startup fixture: room={ri} expected_create_blocked={create_blocked} create_ok=%d create_dispatched=%zu create_error=%u step_ok=%d frames=%zu failed_kind=%u failed_id=%u final_error=%u dynamic_host=1\\n\",create_ok,create_dispatched,create_error,startup_step_ok,startup.frames,startup.failed_kind,startup.failed_id,error);good=good&&(create_ok||({create_blocked}>0&&create_error!=0));")?;
+        writeln!(out,"/* Step fixture retains spawned instances but resets receiver/global values. */for(size_t k=0;k<(size_t)HOST_CAP*SLOTS;k++)state[k]=z_i32(0);for(size_t i=0;i<HOST_CAP;i++)if(receivers[i].id)memset(receivers[i].present,1,SLOTS);for(size_t k=0;k<SLOTS;k++)globals[k]=z_i32(0);memset(present,1,sizeof present);array_arena.used=0;strings.used=0;structs.used=0;error=0;fuel=1000000;ZFrameStats stats={{0}};if(good){{for(size_t frame=0;frame<3;frame++){{elapsed=builtin_room.speed?(uint64_t)frame*1000/builtin_room.speed:0;if(!z_frame_step(&live,&event_runtime,&base,&stats))break;}}}}printf(\"Private original room step fixture: room={ri} instances=%d expected_blocked={blocked} frames=%zu phases=%zu dispatched=%zu implicit=%zu stopped=%u error=%u failed_id=%u failed_subtype=%u spawned_instances_included=1\\n\",N,stats.frames,stats.phases,stats.dispatched,stats.implicit,stats.stopped,error,stats.failed_id,stats.failed_subtype);good=good&&(stats.frames==3||(({blocked}>0||live.used>N)&&stats.stopped&&error!=0));z_text_cleanup(&text_files);fclose(debug_output);free(receivers);free(builtin_instances);free(state);free(globals);free(instance_present);return good;}}")?;
     }
     writeln!(out,"int main(int argc,char **argv){{ game_executable=argv[0];if(argc>3||(argc>=2&&!load_literals(argv[1]))||(argc==3&&!bind_save_directory(argv[2])))return 2; unsigned attempted=0,ok=0,linked=0,rejected=0, all_attempted=0,all_ok=0,arg_attempted=0,arg_ok=0, reasons[Z_ERR_COUNT]={{0}}, all_reasons[Z_ERR_COUNT]={{0}}; ZValue *globals=calloc(SLOTS,sizeof *globals),*self=calloc(SLOTS,sizeof *self),*other=calloc(SLOTS,sizeof *other);if(!globals||!self||!other)return 1;")?;
     for k in &closed{
