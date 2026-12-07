@@ -65,18 +65,23 @@ int main(void){
     args[0]=array;error=0;
     if(z_builtin_variable_struct_remove(&c,args,2,&out)||error!=Z_ERR_VALUE)return 94;
     error=0;args[0]=empty;
-    for(uint32_t i=0;i<Z_STRUCT_FIELDS;i++){
+    enum { FIELD_TEST_COUNT=4096 };
+    for(uint32_t i=0;i<FIELD_TEST_COUNT;i++){
         args[1]=z_string(1000+i);args[2]=z_i32((int32_t)i);
         if(!z_builtin_variable_struct_set(&c,args,3,&out))return 95;
     }
-    if(z_struct_get(&c,empty)->used!=Z_STRUCT_FIELDS)return 96;
-    args[1]=z_string(1000+Z_STRUCT_FIELDS-1);
-    if(!z_builtin_variable_struct_get(&c,args,2,&out)||out.v.i!=Z_STRUCT_FIELDS-1)return 97;
-    args[1]=z_string(1000+Z_STRUCT_FIELDS);
-    if(z_builtin_variable_struct_set(&c,args,3,&out)||error!=Z_ERR_VALUE)return 98;
+    if(z_struct_get(&c,empty)->used!=FIELD_TEST_COUNT)return 96;
+    args[1]=z_string(1000+FIELD_TEST_COUNT-1);
+    if(!z_builtin_variable_struct_get(&c,args,2,&out)||out.v.i!=FIELD_TEST_COUNT-1)return 97;
+    args[1]=z_string(1000+FIELD_TEST_COUNT);
+    if(z_struct_reserve(z_struct_get(&c,empty),Z_STRUCT_FIELDS+1))return 98;
     error=0;args[1]=z_string(1000+128);
     if(!z_builtin_variable_struct_remove(&c,args,2,&out))return 99;
-    args[1]=z_string(1000+Z_STRUCT_FIELDS);args[2]=z_i32(55);
+    args[1]=z_string(1000+FIELD_TEST_COUNT);args[2]=z_i32(55);
     if(!z_builtin_variable_struct_set(&c,args,3,&out)||!z_builtin_variable_struct_get(&c,args,2,&out)||out.v.i!=55)return 100;
-    puts("Native struct and mutable array builtins: 39/39 passed");return 0;
+    z_structs_cleanup(&structs);
+    if(structs.used||structs.structs[0].fields||structs.structs[0].capacity)return 101;
+    if(!z_struct_new(&c,&empty)||z_struct_get(&c,empty)->used)return 102;
+    z_structs_cleanup(&structs);
+    puts("Native struct and mutable array builtins: 41/41 passed");return 0;
 }

@@ -702,7 +702,7 @@ static inline int z_builtin_variable_struct_set(ZContext *c,const ZValue *a,size
     if(!z_struct_args(c,a,n,&s,&name))return 0;
     size_t at=z_struct_find(s,name);
     if(at==SIZE_MAX){
-        if(s->used>=Z_STRUCT_FIELDS)return z_fail(c,Z_ERR_VALUE);
+        if(!z_struct_reserve(s,s->used+1))return z_fail(c,Z_ERR_FRAME);
         at=s->used++;s->fields[at].name=name;s->fields[at].present=1;
     }
     s->fields[at].value=a[2];*out=z_undefined();return 1;

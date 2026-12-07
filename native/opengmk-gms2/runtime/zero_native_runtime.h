@@ -5,6 +5,7 @@
 #define ZERO_NATIVE_RUNTIME_H
 #include "zero_instance_registry.h"
 #include <stdint.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <stddef.h>
 #include <string.h>
@@ -33,9 +34,9 @@ typedef struct {size_t used;ZArray arrays[Z_ARRAY_CAP];} ZArrayArena;
 /* Bounded mutable struct arena for native diagnostics. Field names are exact
  * STRG string IDs. No inheritance, methods, static fields, or GC is implied. */
 #define Z_STRUCT_CAP 32
-#define Z_STRUCT_FIELDS 1024 /* Catspeak preset environments exceed 128 members. */
+#define Z_STRUCT_FIELDS 65536 /* Maximum fields per structure; allocated on demand. */
 typedef struct {uint32_t name;ZValue value;unsigned present;} ZStructField;
-typedef struct {size_t used,constructor;const void *constructor_static_owner;unsigned has_constructor;ZStructField fields[Z_STRUCT_FIELDS];} ZStruct;
+typedef struct {size_t used,capacity,constructor;const void *constructor_static_owner;unsigned has_constructor;ZStructField *fields;} ZStruct;
 typedef struct {size_t used;ZStruct structs[Z_STRUCT_CAP];} ZStructArena;
 /* Temporary bounded string storage. High-bit IDs identify owned runtime
  * strings; original STRG indices are resolved by a caller-owned lookup.
@@ -484,6 +485,20 @@ static inline int z_struct_new(ZContext *c,ZValue *out){
     memset(&c->struct_arena->structs[id],0,sizeof(ZStruct));
     *out=(ZValue){.tag=Z_STRUCT,.v.str=id};return 1;
 }
+static inline void z_structs_cleanup(ZStructArena *a){
+    if(!a)return;
+    for(size_t i=0;i<a->used;i++){free(a->structs[i].fields);memset(&a->structs[i],0,sizeof a->structs[i]);}
+    a->used=0;
+}
+static inline int z_struct_reserve(ZStruct *s,size_t needed){
+    if(needed>Z_STRUCT_FIELDS)return 0;
+    if(needed<=s->capacity)return 1;
+    size_t cap=s->capacity?s->capacity:16;
+    while(cap<needed)cap*=2;
+    ZStructField *fields=realloc(s->fields,cap*sizeof *fields);
+    if(!fields)return 0;
+    s->fields=fields;s->capacity=cap;return 1;
+}
 static inline size_t z_struct_find(const ZStruct *s,uint32_t name){
     if(!s)return SIZE_MAX;
     for(size_t i=0;i<s->used;i++)if(s->fields[i].present&&s->fields[i].name==name)return i;
@@ -513,7 +528,7 @@ static inline int z_struct_slot_access(ZContext *c,ZValue receiver,size_t slot,Z
                 }
                 return z_fail(c,Z_ERR_UNINITIALIZED);
             }
-            if(s->used>=Z_STRUCT_FIELDS)return z_fail(c,Z_ERR_FRAME);
+            if(!z_struct_reserve(s,s->used+1))return z_fail(c,Z_ERR_FRAME);
             field=s->used++;s->fields[field].name=name;s->fields[field].present=1;
         }
         if(write)s->fields[field].value=*value;else *value=s->fields[field].value;
