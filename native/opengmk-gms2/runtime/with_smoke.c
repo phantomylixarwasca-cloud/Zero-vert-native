@@ -75,6 +75,20 @@ int main(void){
     a[0]=z_string(1);if(!z_builtin_is_numeric(&c,a,1,&out)||out.v.i)return 44;
     a[0]=z_asset(0);if(!z_builtin_is_numeric(&c,a,1,&out)||out.v.i)return 45;
     a[0]=z_undefined();if(!z_builtin_is_numeric(&c,a,1,&out)||out.v.i)return 46;
-    puts("ARM64 native with-context iteration, live instance queries and numeric predicates: 46/46 passed");
+    static ZStructArena arena; c.struct_arena=&arena;
+    ZInstanceName names[]={{42,0}};c.instance_names=names;c.instance_name_count=1;
+    ZValue first,second;
+    if(!z_struct_new(&c,&first)||!z_struct_new(&c,&second))return 47;
+    if(!z_with_enter(&c,first,&entered)||!entered||c.struct_self.v.str!=first.v.str||c.self_id||c.other_id!=100004)return 48;
+    if(!z_store(&c,-1,0,z_i32(77))||!z_with_enter(&c,second,&entered)||!entered)return 49;
+    if(c.struct_other.tag!=Z_STRUCT||c.struct_other.v.str!=first.v.str||!z_load(&c,-2,0,&out)||out.v.i!=77)return 50;
+    if(!z_with_next(&c,&again)||again||c.struct_self.v.str!=first.v.str||with_runtime.depth!=1)return 51;
+    if(!z_with_enter(&c,z_i32(-1),&entered)||!entered||!z_with_exit(&c))return 52;
+    if(!z_with_exit(&c)||with_runtime.depth||c.self_id!=100004||c.self_count!=4||c.other_count!=4)return 53;
+    if(c.struct_self.tag!=Z_UNDEFINED||!z_with_enter(&c,first,&entered)||!z_load(&c,-1,0,&out)||out.v.i!=77)return 54;
+    if(!z_with_next(&c,&again)||again||c.self_id!=100004)return 55;
+    error=0;ZValue invalid={.tag=Z_STRUCT,.v.str=UINT32_MAX};
+    if(z_with_enter(&c,invalid,&entered)||error!=Z_ERR_SCOPE||with_runtime.depth)return 56;
+    puts("Native with-context iteration, struct targets and numeric predicates: 56/56 passed");
     return 0;
 }

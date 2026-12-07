@@ -27,6 +27,8 @@ jobs:
           "$RUNNER_TEMP/builtin-test"
           cc -std=c11 -Wall -Wextra -Werror method_smoke.c -lm -o "$RUNNER_TEMP/method-test"
           "$RUNNER_TEMP/method-test"
+          cc -std=c11 -Wall -Wextra -Werror with_smoke.c -lm -o "$RUNNER_TEMP/with-test"
+          "$RUNNER_TEMP/with-test"
           cc -std=c11 -Wall -Wextra -Werror activation_smoke.c -lm -o "$RUNNER_TEMP/activation-test"
           "$RUNNER_TEMP/activation-test"
           cc -std=c11 -Wall -Wextra -Werror instance_create_smoke.c -lm -o "$RUNNER_TEMP/instance-create-test"

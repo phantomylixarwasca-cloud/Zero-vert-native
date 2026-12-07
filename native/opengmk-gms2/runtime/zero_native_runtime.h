@@ -262,6 +262,17 @@ static inline int z_with_enter(ZContext *c,ZValue target,int *entered){
     f->outer_struct_self=c->struct_self;f->outer_struct_other=c->struct_other;
     f->outer_self_id=c->self_id;f->outer_other_id=c->other_id;
     f->outer_self=c->self;f->outer_other=c->other;
+    f->outer_self_count=c->self_count;f->outer_other_count=c->other_count;
+    /* A struct target enters exactly once, without an instance-registry ID. */
+    if(target.tag==Z_I32&&target.v.i==-1&&c->struct_self.tag==Z_STRUCT)target=c->struct_self;
+    if(target.tag==Z_I32&&target.v.i==-2&&c->struct_other.tag==Z_STRUCT)target=c->struct_other;
+    if(target.tag==Z_STRUCT){
+        if(!c->struct_arena||target.v.str>=c->struct_arena->used||target.v.str>=Z_STRUCT_CAP)return z_fail(c,Z_ERR_SCOPE);
+        c->struct_other=c->struct_self;c->struct_self=target;
+        c->other=c->self;c->other_count=c->self_count;c->other_id=c->self_id;
+        c->self=NULL;c->self_count=0;c->self_id=0;
+        c->with_runtime->depth++;*entered=1;return 1;
+    }
     int all=0,none=0,by_object=0;uint32_t exact=0,object=0;
     if(target.tag==Z_RECEIVER)exact=target.v.str;
     else if(target.tag==Z_I32){
