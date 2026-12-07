@@ -718,6 +718,35 @@ static inline int z_builtin_variable_struct_remove(ZContext *c,const ZValue *a,s
     }
     *out=z_undefined();return 1;
 }
+/* First supported subset: root-owned frame timers, positive integer period,
+ * explicit bound callbacks, optional array args, finite or indefinite reps.
+ * Seconds, custom parents and alternate expiry policies fail explicitly. */
+static inline int z_builtin_time_source_create(ZContext *c,const ZValue *a,size_t n,ZValue *out){
+    if(!a||n<4||n>7)return z_fail(c,Z_ERR_CALL);
+    if(!c->time_sources)return z_fail(c,Z_ERR_SCOPE);
+    if(a[0].tag!=Z_I32||(a[0].v.i!=0&&a[0].v.i!=1)||a[2].tag!=Z_I32||a[2].v.i!=1)return z_fail(c,Z_ERR_VALUE);
+    double period;if(!z_number(a[1],&period)||!isfinite(period)||period<1||period>INT32_MAX||floor(period)!=period)return z_fail(c,Z_ERR_VALUE);
+    ZValue callback=a[3],args=n>=5?a[4]:z_undefined();
+    if(callback.tag!=Z_METHOD&&callback.tag!=Z_STRUCT_METHOD&&callback.tag!=Z_FUNCTION)return z_fail(c,Z_ERR_VALUE);
+    size_t fn=callback.tag==Z_FUNCTION?callback.v.str:callback.v.method.function;
+    if(!c->functions||fn>=c->function_count||!c->functions[fn])return z_fail(c,Z_ERR_CALL);
+    if(args.tag!=Z_UNDEFINED){ZArray *arr=z_array_get(c,args);if(!arr||arr->length>64)return z_fail(c,Z_ERR_VALUE);}
+    int32_t reps=1;if(n>=6){if(a[5].tag!=Z_I32||a[5].v.i==0||a[5].v.i< -1)return z_fail(c,Z_ERR_VALUE);reps=a[5].v.i;}
+    /* Both documented expiry modes coincide for exact frame units. */
+    if(n==7&&(a[6].tag!=Z_I32||(a[6].v.i!=0&&a[6].v.i!=1)))return z_fail(c,Z_ERR_VALUE);
+    ZTimeSources *s=c->time_sources;if(s->used>=Z_TIMER_CAP)return z_fail(c,Z_ERR_SCOPE);
+    size_t i=s->used++;s->slots[i]=(ZTimeSource){.callback=callback,.args=args,.period=(uint64_t)period,.repetitions=reps};
+    *out=z_i32((int32_t)i+2);return 1;
+}
+static inline int z_builtin_time_source_start(ZContext *c,const ZValue *a,size_t n,ZValue *out){
+    if(n!=1||!a)return z_fail(c,Z_ERR_CALL);
+    ZTimeSources *s=c->time_sources;if(!s)return z_fail(c,Z_ERR_SCOPE);
+    if(a[0].tag!=Z_I32||a[0].v.i<2||(size_t)(a[0].v.i-2)>=s->used)return z_fail(c,Z_ERR_VALUE);
+    ZTimeSource *t=&s->slots[a[0].v.i-2];
+    if(t->period>UINT64_MAX-s->tick)return z_fail(c,Z_ERR_FRAME);
+    t->due=s->tick+t->period;t->remaining=t->repetitions;t->running=1;
+    *out=z_undefined();return 1;
+}
 static inline int z_builtin_is_struct(ZContext *c,const ZValue *a,size_t n,ZValue *out){
     if(n!=1||!a)return z_fail(c,Z_ERR_CALL);
     if(a[0].tag==Z_STRUCT&&!z_struct_get(c,a[0]))return z_fail(c,Z_ERR_VALUE);

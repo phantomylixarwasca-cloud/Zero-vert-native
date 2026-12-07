@@ -50,8 +50,9 @@ static inline int z_frame_phase(ZInstanceRegistry *instances,const ZEventRuntime
 static inline int z_frame_step(ZInstanceRegistry *instances,const ZEventRuntime *events,ZContext *base,ZFrameStats *stats){
     if(!stats||stats->stopped)return 0;
     /* GML step event subtypes: begin=1, normal=0, end=2. */
-    if(!z_frame_phase(instances,events,base,stats,3,1)||
-       !z_frame_phase(instances,events,base,stats,3,0)||
+    if(!z_frame_phase(instances,events,base,stats,3,1))return 0;
+    if(!z_time_sources_tick(base))return z_frame_stop(stats,base,0,3,0,Z_ERR_CALL);
+    if(!z_frame_phase(instances,events,base,stats,3,0)||
        !z_frame_phase(instances,events,base,stats,3,2))return 0;
     stats->frames++;return 1;
 }

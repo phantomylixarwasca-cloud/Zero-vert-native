@@ -8,6 +8,8 @@ fn binding(name:&[u8])->Option<Builtin>{
         b"steam_initialised"=>("z_builtin_steam_initialised",0,0),
         b"gpu_pref_query" | b"gpu_pref_apply"=>("z_builtin_gpu_pref_default",0,0),
         b"string_format"=>("z_builtin_string_format",3,3),
+        b"time_source_create"=>("z_builtin_time_source_create",4,7),
+        b"time_source_start"=>("z_builtin_time_source_start",1,1),
         b"ds_map_create"=>("z_builtin_ds_map_create",0,0),
         b"ds_map_destroy"=>("z_builtin_ds_map_destroy",1,1),
         b"ds_map_exists"=>("z_builtin_ds_map_exists",2,2),

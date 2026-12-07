@@ -65,8 +65,13 @@ typedef struct {size_t used;ZStaticSlot slots[1024];} ZStaticStore;
 typedef struct ZMapEntry {ZValue key,value;struct ZMapEntry *next;} ZMapEntry;
 typedef struct {ZMapEntry *entries;int live;} ZMap;
 typedef struct {ZMap slots[128];} ZMapStore;
+/* Session-owned frame timer subset; IDs 0 and 1 are built-in roots. */
+#define Z_TIMER_CAP 64
+typedef struct {ZValue callback,args;uint64_t period,due;int32_t repetitions,remaining;unsigned running;} ZTimeSource;
+typedef struct {uint64_t tick;size_t used;ZTimeSource slots[Z_TIMER_CAP];} ZTimeSources;
 struct ZContext {
     ZMapStore *maps;
+    ZTimeSources *time_sources;
     const size_t *local_aliases; size_t local_alias_count;
     ZStaticStore *statics;const void *static_owner;
     ZValue *local; size_t local_count; ZValue *global; size_t global_count;
@@ -514,6 +519,26 @@ static inline int z_struct_slot_access(ZContext *c,ZValue receiver,size_t slot,Z
         return 1;
     }
     return z_fail(c,Z_ERR_SCOPE);
+}
+/* Advance only after Begin Step. New sources cannot fire in the same tick.
+ * Callbacks receive the original argument array contents in GML stack order. */
+static inline int z_time_sources_tick(ZContext *c){
+    ZTimeSources *s=c->time_sources;if(!s)return 1;
+    if(s->tick==UINT64_MAX)return z_fail(c,Z_ERR_FRAME);
+    ++s->tick;size_t snapshot=s->used;
+    for(size_t i=0;i<snapshot;i++){
+        ZTimeSource *t=&s->slots[i];if(!t->running||t->due>s->tick)continue;
+        ZArray *a=t->args.tag==Z_UNDEFINED?NULL:z_array_get(c,t->args);
+        if(t->args.tag!=Z_UNDEFINED&&!a)return z_fail(c,Z_ERR_SCOPE);
+        size_t n=a?a->length:0;if(n>64)return z_fail(c,Z_ERR_CALL);
+        ZValue stack[64],out;for(size_t j=0;j<n;j++)stack[j]=a->items[n-1-j];
+        ZValue callback=t->callback;
+        if(t->remaining>0&&!--t->remaining)t->running=0;
+        else{if(t->period>UINT64_MAX-s->tick)return z_fail(c,Z_ERR_FRAME);t->due=s->tick+t->period;}
+        if(callback.tag==Z_FUNCTION){if(!z_call(c,callback.v.str,stack,n,&out))return 0;}
+        else if(!z_invoke_method(c,callback,stack,n,&out))return 0;
+    }
+    return 1;
 }
 static inline int z_array_load(ZContext *c,size_t id,ZValue receiver,ZValue index,ZValue *out){
     int scope;size_t idx;ZValue v;
