@@ -80,5 +80,25 @@ int main(void){
     if(!z_call_dynamic(&ctx,z_i32(-2),z_function(2),NULL,0,&out)||out.v.str!=101)return 89;
     err=0;ZValue bad_struct={.tag=Z_STRUCT,.v.str=UINT32_MAX};
     if(z_call_dynamic(&ctx,bad_struct,z_function(2),NULL,0,&out)||err!=Z_ERR_SCOPE)return 90;
-    puts("Native method receiver, static toString and bare struct call checks passed");return 0;
+    /* Inherited field reads bind methods per struct, preserve shadowing and
+       never consult another constructor's static storage. */
+    ZInstanceName more_names[]={{0,0},{42,1},{43,2},{44,3}};
+    ZInstanceName more_statics[]={{42,7},{43,8},{44,9}};
+    ctx.instance_names=more_names;ctx.instance_name_count=4;
+    ctx.static_names=more_statics;ctx.static_name_count=3;
+    err=0;if(!z_receiver_load(&ctx,1,first_struct,&method)||method.tag!=Z_STRUCT_METHOD||method.v.method.receiver!=first_struct.v.str)return 91;
+    if(!z_invoke_method(&ctx,method,NULL,0,&out)||out.v.str!=101)return 92;
+    if(!z_receiver_load(&ctx,1,second_struct,&method)||method.v.method.receiver!=second_struct.v.str)return 93;
+    if(!z_invoke_method(&ctx,method,NULL,0,&out)||out.v.str!=102)return 94;
+    if(!z_store(&ctx,-16,8,z_i32(17))||!z_receiver_load(&ctx,2,first_struct,&out)||out.tag!=Z_I32||out.v.i!=17)return 95;
+    if(!z_receiver_store(&ctx,2,first_struct,z_undefined())||!z_receiver_load(&ctx,2,first_struct,&out)||out.tag!=Z_UNDEFINED)return 96;
+    if(!z_receiver_load(&ctx,2,second_struct,&out)||out.v.i!=17)return 97;
+    static char other_owner;ZValue third_struct;
+    ctx.static_owner=&other_owner;
+    if(!z_store(&ctx,-16,9,z_i32(99))||!z_struct_new(&ctx,&third_struct))return 98;
+    ctx.struct_self=third_struct;if(!z_ctor_set_static(&ctx))return 99;
+    if(!z_receiver_load(&ctx,3,third_struct,&out)||out.v.i!=99)return 100;
+    if(z_receiver_load(&ctx,3,first_struct,&out)||err!=Z_ERR_UNINITIALIZED)return 101;
+    err=0;if(z_receiver_load(&ctx,1,third_struct,&out)||err!=Z_ERR_UNINITIALIZED)return 102;
+    puts("Native method, inherited static field, shadowing and owner isolation checks passed");return 0;
 }

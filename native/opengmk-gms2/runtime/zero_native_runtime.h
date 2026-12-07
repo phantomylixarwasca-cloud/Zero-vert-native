@@ -492,7 +492,21 @@ static inline int z_struct_slot_access(ZContext *c,ZValue receiver,size_t slot,Z
         uint32_t name=c->instance_names[i].string_id;
         size_t field=z_struct_find(s,name);
         if(field==SIZE_MAX){
-            if(!write)return z_fail(c,Z_ERR_UNINITIALIZED);
+            if(!write){
+                /* Read inherited static members only from the exact constructor. */
+                if(s->has_constructor&&s->constructor_static_owner&&c->statics&&c->static_names){
+                    ZContext owner=*c;owner.static_owner=s->constructor_static_owner;
+                    for(size_t j=0;j<c->static_name_count;j++){
+                        if(c->static_names[j].string_id!=name)continue;
+                        ZValue *p=z_static_slot(&owner,c->static_names[j].slot,0);
+                        if(!p)continue;
+                        *value=*p;
+                        if(value->tag==Z_STATIC_METHOD){value->tag=Z_STRUCT_METHOD;value->v.method.receiver=receiver.v.str;}
+                        return 1;
+                    }
+                }
+                return z_fail(c,Z_ERR_UNINITIALIZED);
+            }
             if(s->used>=Z_STRUCT_FIELDS)return z_fail(c,Z_ERR_FRAME);
             field=s->used++;s->fields[field].name=name;s->fields[field].present=1;
         }
