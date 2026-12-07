@@ -74,5 +74,11 @@ int main(void){
     if(!z_builtin_method(&ctx,a,2,&shared)||!z_store(&ctx,-16,7,shared))return 84;
     if(!z_builtin_string(&ctx,&first_struct,1,&out)||out.tag!=Z_STRING||out.v.str!=101)return 85;
     if(!z_builtin_string(&ctx,&second_struct,1,&out)||out.v.str!=102)return 86;
-    puts("Native method receiver, static toString and Boolean checks passed");return 0;
+    if(!z_call_dynamic(&ctx,first_struct,z_function(2),NULL,0,&out)||out.tag!=Z_STRING||out.v.str!=101)return 87;
+    if(!z_call_dynamic(&ctx,z_i32(-1),z_function(2),NULL,0,&out)||out.v.str!=102)return 88;
+    ctx.struct_other=first_struct;
+    if(!z_call_dynamic(&ctx,z_i32(-2),z_function(2),NULL,0,&out)||out.v.str!=101)return 89;
+    err=0;ZValue bad_struct={.tag=Z_STRUCT,.v.str=UINT32_MAX};
+    if(z_call_dynamic(&ctx,bad_struct,z_function(2),NULL,0,&out)||err!=Z_ERR_SCOPE)return 90;
+    puts("Native method receiver, static toString and bare struct call checks passed");return 0;
 }

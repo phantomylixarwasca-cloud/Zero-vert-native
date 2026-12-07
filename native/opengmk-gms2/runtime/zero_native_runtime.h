@@ -537,6 +537,17 @@ static inline int z_bind_array_receiver(ZContext *c,ZValue receiver,ZContext *bo
  * known callable are accepted. Bound methods must agree with the supplied
  * receiver; global/struct receivers and unknown callables remain unsupported. */
 static inline int z_call_dynamic(ZContext *c,ZValue receiver,ZValue callable,const ZValue *stack,size_t n,ZValue *out){
+    /* A bare function can also be invoked with a verified struct as self. */
+    if(callable.tag==Z_FUNCTION){
+        ZValue target=receiver;
+        if(receiver.tag==Z_I32&&receiver.v.i==-1)target=c->struct_self;
+        else if(receiver.tag==Z_I32&&receiver.v.i==-2)target=c->struct_other;
+        if(target.tag==Z_STRUCT){
+            if(!z_struct_get(c,target))return z_fail(c,Z_ERR_SCOPE);
+            callable=z_method(callable.v.str,target.v.str);
+            callable.tag=Z_STRUCT_METHOD;receiver=target;
+        }
+    }
     if(callable.tag==Z_STATIC_METHOD){
         ZValue target=receiver;
         if(receiver.tag==Z_I32&&receiver.v.i==-1)target=c->struct_self;
