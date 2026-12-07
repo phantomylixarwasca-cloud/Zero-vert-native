@@ -11,6 +11,7 @@ fn binding(name:&[u8])->Option<Builtin>{
         b"ds_map_create"=>("z_builtin_ds_map_create",0,0),
         b"ds_map_destroy"=>("z_builtin_ds_map_destroy",1,1),
         b"ds_map_exists"=>("z_builtin_ds_map_exists",2,2),
+        b"ds_map_find_value"=>("z_builtin_ds_map_find_value",2,2),
         b"ds_map_set"=>("z_builtin_ds_map_set",3,3),
         b"ord"=>("z_builtin_ord",1,1),
         b"file_exists"=>("z_builtin_file_exists",1,1),
@@ -197,6 +198,9 @@ pub fn resolve(form:&Form,r:&mut(impl Read+Seek),entries:&[CodeEntry],sym:&Resol
             assert!(gpu.accepts(0));
             assert!(!gpu.accepts(1));
         }
+        assert!(binding(b"ds_map_find_value").unwrap().accepts(2));
+        assert!(!binding(b"ds_map_find_value").unwrap().accepts(1));
+        assert!(!binding(b"ds_map_find_value").unwrap().accepts(3));
         assert!(binding(b"abs").unwrap().accepts(1));
         assert!(!binding(b"abs").unwrap().accepts(2));
         assert!(binding(b"min").unwrap().accepts(3));

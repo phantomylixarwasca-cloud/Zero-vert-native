@@ -287,6 +287,12 @@ static inline int z_builtin_ds_map_exists(ZContext *c,const ZValue *a,size_t n,Z
     ZMapEntry *entry;if(!z_map_find(c,map,a[1],&entry))return 0;
     *out=z_bool(entry!=NULL);return 1;
 }
+static inline int z_builtin_ds_map_find_value(ZContext *c,const ZValue *a,size_t n,ZValue *out){
+    if(n!=2||!a)return z_fail(c,Z_ERR_CALL);
+    ZMap *map=z_map_get(c,a[0]);if(!map)return z_fail(c,Z_ERR_VALUE);
+    ZMapEntry *entry;if(!z_map_find(c,map,a[1],&entry))return 0;
+    *out=entry?entry->value:z_undefined();return 1;
+}
 static inline int z_builtin_ds_map_set(ZContext *c,const ZValue *a,size_t n,ZValue *out){
     if(n!=3||!a)return z_fail(c,Z_ERR_CALL);
     ZMap *map=z_map_get(c,a[0]);if(!map)return z_fail(c,Z_ERR_VALUE);

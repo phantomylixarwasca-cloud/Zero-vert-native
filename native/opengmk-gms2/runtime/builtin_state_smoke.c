@@ -106,5 +106,23 @@ int main(void){
     double seconds=(v.v.d-25569.0)*86400.0;
     if(seconds<(double)before-0.001||seconds>(double)time(NULL)+1.001)return 59;
     if(z_builtin_date_current_datetime(&c,&a,1,&v))return 60;
-    puts("Native startup helpers: 60/60 passed");return 0;
+    ZMapStore maps={0};c.maps=&maps;e=0;
+    ZValue map;
+    if(!z_builtin_ds_map_create(&c,NULL,0,&map))return 61;
+    ZValue pair[3]={map,z_i64(INT64_C(9007199254740993)),z_string(0)};
+    if(!z_builtin_ds_map_set(&c,pair,3,&v)||!z_builtin_ds_map_find_value(&c,pair,2,&v)||v.tag!=Z_STRING||v.v.str!=0)return 62;
+    pair[1]=z_i64(INT64_C(9007199254740992));
+    if(!z_builtin_ds_map_find_value(&c,pair,2,&v)||v.tag!=Z_UNDEFINED)return 63;
+    pair[1]=z_i32(7);pair[2]=z_i32(42);
+    if(!z_builtin_ds_map_set(&c,pair,3,&v))return 64;
+    pair[1]=(ZValue){.tag=Z_REAL,.v.d=7};
+    if(!z_builtin_ds_map_find_value(&c,pair,2,&v)||v.tag!=Z_I32||v.v.i!=42)return 65;
+    pair[2]=z_undefined();
+    if(!z_builtin_ds_map_set(&c,pair,3,&v)||!z_builtin_ds_map_find_value(&c,pair,2,&v)||v.tag!=Z_UNDEFINED)return 66;
+    if(!z_builtin_ds_map_exists(&c,pair,2,&v)||!v.v.i)return 67;
+    if(!z_builtin_ds_map_destroy(&c,&map,1,&v))return 68;
+    e=0;if(z_builtin_ds_map_find_value(&c,pair,2,&v)||e!=Z_ERR_VALUE)return 69;
+    e=0;if(z_builtin_ds_map_find_value(&c,pair,1,&v)||e!=Z_ERR_CALL)return 70;
+    z_maps_cleanup(&maps);
+    puts("Native startup helpers: 70/70 passed");return 0;
 }
