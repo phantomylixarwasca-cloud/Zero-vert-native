@@ -17,6 +17,10 @@ pub(crate) fn record_offsets(form:&Form,r:&mut(impl Read+Seek),tag:&[u8;4],min_l
     }
     Ok(offsets)
 }
+/// Validate the static sprite pointer table before exposing its index range.
+pub fn sprite_count(form:&Form,r:&mut(impl Read+Seek))->io::Result<usize>{
+    Ok(record_offsets(form,r,b"SPRT",4)?.len())
+}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub struct Rect {pub x:u16,pub y:u16,pub width:u16,pub height:u16}
 #[derive(Clone,Debug,PartialEq,Eq)]

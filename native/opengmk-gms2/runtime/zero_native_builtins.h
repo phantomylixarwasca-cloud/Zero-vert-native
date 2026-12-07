@@ -747,6 +747,16 @@ static inline int z_builtin_time_source_start(ZContext *c,const ZValue *a,size_t
     t->due=s->tick+t->period;t->remaining=t->repetitions;t->running=1;
     *out=z_undefined();return 1;
 }
+/* Numeric indices into the validated original SPRT table.
+ * Typed asset references remain unsupported until their tag ABI is verified. */
+static inline int z_builtin_sprite_exists(ZContext *c,const ZValue *a,size_t n,ZValue *out){
+    if(n!=1||!a)return z_fail(c,Z_ERR_CALL);
+    if(!c->sprite_catalog_ready)return z_fail(c,Z_ERR_SCOPE);
+    if(a[0].tag==Z_ASSET)return z_fail(c,Z_ERR_VALUE);
+    double id;
+    if(!z_number(a[0],&id)||!isfinite(id)){*out=z_bool(0);return 1;}
+    *out=z_bool(id>=0&&id<(double)c->sprite_count&&floor(id)==id);return 1;
+}
 static inline int z_builtin_is_struct(ZContext *c,const ZValue *a,size_t n,ZValue *out){
     if(n!=1||!a)return z_fail(c,Z_ERR_CALL);
     if(a[0].tag==Z_STRUCT&&!z_struct_get(c,a[0]))return z_fail(c,Z_ERR_VALUE);

@@ -124,5 +124,16 @@ int main(void){
     e=0;if(z_builtin_ds_map_find_value(&c,pair,2,&v)||e!=Z_ERR_VALUE)return 69;
     e=0;if(z_builtin_ds_map_find_value(&c,pair,1,&v)||e!=Z_ERR_CALL)return 70;
     z_maps_cleanup(&maps);
-    puts("Native startup helpers: 70/70 passed");return 0;
+    c.sprite_catalog_ready=1;c.sprite_count=3;e=0;
+    for(int i=-1;i<=3;i++){
+        ZValue index=z_i32(i);
+        if(!z_builtin_sprite_exists(&c,&index,1,&v)||v.tag!=Z_BOOL||v.v.i!=(i>=0&&i<3))return 71+i+1;
+    }
+    ZValue sprite=z_i64(2);
+    if(!z_builtin_sprite_exists(&c,&sprite,1,&v)||!v.v.i)return 76;
+    sprite=(ZValue){.tag=Z_REAL,.v.d=1.5};
+    if(!z_builtin_sprite_exists(&c,&sprite,1,&v)||v.v.i)return 77;
+    c.sprite_catalog_ready=0;
+    if(z_builtin_sprite_exists(&c,&sprite,1,&v)||e!=Z_ERR_SCOPE)return 78;
+    puts("Native startup helpers: 78/78 passed");return 0;
 }
