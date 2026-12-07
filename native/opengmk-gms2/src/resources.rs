@@ -21,6 +21,18 @@ pub(crate) fn record_offsets(form:&Form,r:&mut(impl Read+Seek),tag:&[u8;4],min_l
 pub fn sprite_count(form:&Form,r:&mut(impl Read+Seek))->io::Result<usize>{
     Ok(record_offsets(form,r,b"SPRT",4)?.len())
 }
+/// Map each sprite's validated name pointer to its original STRG literal ID.
+pub fn sprite_name_ids(form:&Form,r:&mut(impl Read+Seek))->io::Result<Vec<u32>>{
+    let strings=record_offsets(form,r,b"STRG",4)?;
+    let names:std::collections::BTreeMap<_,_>=strings.iter().enumerate().map(|(i,p)|(p+4,i as u32)).collect();
+    let mut out=Vec::new();
+    for p in record_offsets(form,r,b"SPRT",4)?{
+        r.seek(SeekFrom::Start(p))?;
+        let name=u64::from(u32le(r)?);
+        out.push(*names.get(&name).ok_or_else(||invalid("sprite name outside STRG"))?);
+    }
+    Ok(out)
+}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub struct Rect {pub x:u16,pub y:u16,pub width:u16,pub height:u16}
 #[derive(Clone,Debug,PartialEq,Eq)]

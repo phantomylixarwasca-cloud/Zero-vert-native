@@ -758,6 +758,18 @@ static inline int z_builtin_sprite_exists(ZContext *c,const ZValue *a,size_t n,Z
     if(!z_number(a[0],&id)||!isfinite(id)){*out=z_bool(0);return 1;}
     *out=z_bool(id>=0&&id<(double)c->sprite_count&&floor(id)==id);return 1;
 }
+/* Return the original string literal ID; never invent a resource name. */
+static inline int z_builtin_sprite_get_name(ZContext *c,const ZValue *a,size_t n,ZValue *out){
+    if(n!=1||!a)return z_fail(c,Z_ERR_CALL);
+    if(!c->sprite_catalog_ready||!c->sprite_names)return z_fail(c,Z_ERR_SCOPE);
+    ZValue exists;
+    if(!z_builtin_sprite_exists(c,a,n,&exists))return 0;
+    if(!exists.v.i)return z_fail(c,Z_ERR_VALUE);
+    size_t index;
+    if(a[0].tag==Z_I64)index=(size_t)a[0].v.l;
+    else{double id;if(!z_number(a[0],&id))return z_fail(c,Z_ERR_VALUE);index=(size_t)id;}
+    *out=z_string(c->sprite_names[index]);return 1;
+}
 static inline int z_builtin_is_struct(ZContext *c,const ZValue *a,size_t n,ZValue *out){
     if(n!=1||!a)return z_fail(c,Z_ERR_CALL);
     if(a[0].tag==Z_STRUCT&&!z_struct_get(c,a[0]))return z_fail(c,Z_ERR_VALUE);

@@ -137,5 +137,14 @@ int main(void){
     if(!z_builtin_sprite_exists(&c,&sprite,1,&v)||v.v.i)return 77;
     c.sprite_catalog_ready=0;
     if(z_builtin_sprite_exists(&c,&sprite,1,&v)||e!=Z_ERR_SCOPE)return 78;
-    puts("Native startup helpers: 80/80 passed");return 0;
+    static const uint32_t names[]={17,42,99};
+    c.sprite_catalog_ready=1;c.sprite_names=names;e=0;sprite=z_i32(0);
+    if(!z_builtin_sprite_get_name(&c,&sprite,1,&v)||v.tag!=Z_STRING||v.v.str!=17)return 81;
+    sprite=z_i64(2);
+    if(!z_builtin_sprite_get_name(&c,&sprite,1,&v)||v.tag!=Z_STRING||v.v.str!=99)return 82;
+    sprite=z_i32(3);
+    if(z_builtin_sprite_get_name(&c,&sprite,1,&v)||e!=Z_ERR_VALUE)return 83;
+    e=0;c.sprite_names=NULL;
+    if(z_builtin_sprite_get_name(&c,&sprite,1,&v)||e!=Z_ERR_SCOPE)return 84;
+    puts("Native startup helpers: 84/84 passed");return 0;
 }

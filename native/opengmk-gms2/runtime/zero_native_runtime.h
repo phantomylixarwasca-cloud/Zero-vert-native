@@ -82,7 +82,7 @@ struct ZContext {
     ZInstanceCreateDepth create_depth; /* Host-owned allocation and immediate Create dispatch. */
     void *instance_host; /* Optional platform-owned dynamic instance allocator. */
     const int32_t *object_parents; size_t object_count; size_t with_base_depth;
-    size_t sprite_count; unsigned sprite_catalog_ready;
+    size_t sprite_count; unsigned sprite_catalog_ready; const uint32_t *sprite_names;
     unsigned *error; /* First failure, shared by nested calls. */
     const ZNativeCall *functions; size_t function_count;
     unsigned call_depth;

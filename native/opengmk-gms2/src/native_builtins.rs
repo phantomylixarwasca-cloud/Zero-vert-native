@@ -52,6 +52,7 @@ fn binding(name:&[u8])->Option<Builtin>{
         b"variable_struct_remove"|b"struct_remove"=>("z_builtin_variable_struct_remove",2,2),
         b"is_struct"=>("z_builtin_is_struct",1,1),
         b"sprite_exists"=>("z_builtin_sprite_exists",1,1),
+        b"sprite_get_name"=>("z_builtin_sprite_get_name",1,1),
         b"array_push"=>("z_builtin_array_push",2,64),
         b"array_pop"=>("z_builtin_array_pop",1,1),
         b"array_resize"=>("z_builtin_array_resize",2,2),
