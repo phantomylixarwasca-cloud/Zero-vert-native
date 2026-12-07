@@ -25,6 +25,7 @@ fn main()->io::Result<()>{
         }
     }
     let entries=bytecode::code_entries(&form,&mut r)?;
+    let global_initializers=bytecode::global_initializers(&form,&mut r,&entries)?;
     // Classify unresolved startup FUNC references against the imported tables.
     let wanted=sym.symbols.iter().find(|d|d.kind==symbols::Kind::Function&&d.id==7797).ok_or_else(||io::Error::other("missing probe function"))?;
     let target_name=symbol_name(&mut r,wanted)?;
@@ -303,6 +304,17 @@ fn main()->io::Result<()>{
         }
     }
     println!("private whole-room phase coverage: nonempty={nonempty} create_unblocked={} step_unblocked={} create_step_draw_unblocked={} bounded_samples={}",room_ready[0],room_ready[1],room_ready[2],sample_rooms.len());
+    // Audit the full original initialization order separately from the
+    // room-only probe. A compiled entry is not proof that it can run.
+    let mut glob_compiled=0;let mut glob_closed=0;
+    for (order,&id) in global_initializers.iter().enumerate(){
+        let key=key_for(id)?;
+        let status=if closed.contains(&key){glob_compiled+=1;glob_closed+=1;"closed"}
+            else if compiled.contains_key(&key){glob_compiled+=1;"compiled_open"}
+            else{"uncompiled"};
+        println!("private global initializer: order={order} code={id} status={status} rejection={:?}",rejected.get(&key));
+    }
+    println!("private global initialization coverage: total={} compiled={glob_compiled} closed={glob_closed} executed=0",global_initializers.len());
     let mut emitted=closed.clone();
     for key in &event_ready{emitted.extend(plans[key].0.iter().copied());}
     let mut probe_functions=BTreeSet::new();

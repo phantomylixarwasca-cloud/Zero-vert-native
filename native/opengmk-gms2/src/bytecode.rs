@@ -76,6 +76,23 @@ pub fn code_entries(form:&Form, r:&mut (impl Read+Seek))->io::Result<Vec<CodeEnt
     }
     Ok(entries)
 }
+/// Original GameMaker global initializer order. GLOB stores CODE indices,
+/// not FUNC symbol IDs or pointers. Nested callable entries are not initializers.
+pub fn global_initializers(form:&Form,r:&mut(impl Read+Seek),entries:&[CodeEntry])->io::Result<Vec<usize>>{
+    let c=form.chunk(b"GLOB").ok_or_else(||invalid("GLOB missing"))?;
+    if c.len<4{return Err(invalid("GLOB header truncated"));}
+    r.seek(SeekFrom::Start(c.offset))?;
+    let count=u32le(r)?;
+    if count>1_000_000||4+u64::from(count)*4>u64::from(c.len){return Err(invalid("GLOB count outside chunk"));}
+    let mut result=Vec::with_capacity(count as usize);
+    for _ in 0..count{
+        let id=u32le(r)? as usize;
+        let entry=entries.get(id).ok_or_else(||invalid("GLOB CODE index out of range"))?;
+        if entry.entry_offset!=0||entry.args!=0||entry.length==0{return Err(invalid("invalid GLOB initializer entry"));}
+        result.push(id);
+    }
+    Ok(result)
+}
 #[derive(Debug, Default)]
 pub struct Audit {
     pub entries: usize, pub unique_streams: usize, pub instructions: usize,
@@ -106,6 +123,26 @@ mod tests {
     use super::*;
     use std::io::Cursor;
     fn stream(words:&[u32])->Vec<u8>{words.iter().flat_map(|x|x.to_le_bytes()).collect()}
+    #[test] fn global_initializer_order_and_bounds(){
+        fn fixture(ids:&[u32],declared:u32)->Vec<u8>{
+            let mut data=b"FORM\0\0\0\0".to_vec();
+            data.extend_from_slice(b"GEN8");data.extend_from_slice(&4u32.to_le_bytes());data.extend_from_slice(&[0,17,0,0]);
+            data.extend_from_slice(b"GLOB");data.extend_from_slice(&(4+ids.len() as u32*4).to_le_bytes());
+            data.extend_from_slice(&declared.to_le_bytes());
+            for i in ids{data.extend_from_slice(&i.to_le_bytes());}
+            let len=(data.len()-8)as u32;data[4..8].copy_from_slice(&len.to_le_bytes());data
+        }
+        let mut entries:Vec<_>=(0..3).map(|_|CodeEntry{name_address:0,address:0,length:4,locals:0,args:0,entry_offset:0}).collect();
+        let mut r=Cursor::new(fixture(&[2,0,1],3));let f=Form::read(&mut r).unwrap();
+        assert_eq!(global_initializers(&f,&mut r,&entries).unwrap(),vec![2,0,1]);
+        entries[0].entry_offset=4;
+        assert!(global_initializers(&f,&mut r,&entries).is_err());
+        entries[0].entry_offset=0;
+        for (ids,n) in [(&[3u32][..],1),(&[0u32][..],2)]{
+            let mut r=Cursor::new(fixture(ids,n));let f=Form::read(&mut r).unwrap();
+            assert!(global_initializers(&f,&mut r,&entries).is_err());
+        }
+    }
     #[test] fn mixed_widths(){
         let x=decode(&stream(&[0x840f_fffe,0xc000_0000,0,0,0xd900_0002,7,0x9c00_0000])).unwrap();
         assert_eq!(x.iter().map(|i|i.offset).collect::<Vec<_>>(),vec![0,4,16,24]);
