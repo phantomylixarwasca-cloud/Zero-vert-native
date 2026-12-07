@@ -33,7 +33,7 @@ typedef struct {size_t used;ZArray arrays[Z_ARRAY_CAP];} ZArrayArena;
 /* Bounded mutable struct arena for native diagnostics. Field names are exact
  * STRG string IDs. No inheritance, methods, static fields, or GC is implied. */
 #define Z_STRUCT_CAP 32
-#define Z_STRUCT_FIELDS 128
+#define Z_STRUCT_FIELDS 1024 /* Catspeak preset environments exceed 128 members. */
 typedef struct {uint32_t name;ZValue value;unsigned present;} ZStructField;
 typedef struct {size_t used,constructor;const void *constructor_static_owner;unsigned has_constructor;ZStructField fields[Z_STRUCT_FIELDS];} ZStruct;
 typedef struct {size_t used;ZStruct structs[Z_STRUCT_CAP];} ZStructArena;

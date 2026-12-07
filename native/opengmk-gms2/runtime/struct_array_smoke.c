@@ -6,7 +6,7 @@ static int init_fields(ZContext *c,const ZValue *args,size_t n,ZValue *out){
     return z_builtin_this(c,NULL,0,out);
 }
 int main(void){
-    unsigned error=0;ZArrayArena arrays={0};ZStructArena structs={0};
+    unsigned error=0;ZArrayArena arrays={0};static ZStructArena structs;
     ZContext c={.array_arena=&arrays,.struct_arena=&structs,.error=&error};
     ZValue array={0},out={0},args[4];
     args[0]=z_i32(3);
@@ -64,5 +64,19 @@ int main(void){
     error=0;if(z_builtin_variable_struct_remove(&c,args,1,&out)||error!=Z_ERR_CALL)return 93;
     args[0]=array;error=0;
     if(z_builtin_variable_struct_remove(&c,args,2,&out)||error!=Z_ERR_VALUE)return 94;
-    puts("Native struct and mutable array builtins: 33/33 passed");return 0;
+    error=0;args[0]=empty;
+    for(uint32_t i=0;i<Z_STRUCT_FIELDS;i++){
+        args[1]=z_string(1000+i);args[2]=z_i32((int32_t)i);
+        if(!z_builtin_variable_struct_set(&c,args,3,&out))return 95;
+    }
+    if(z_struct_get(&c,empty)->used!=Z_STRUCT_FIELDS)return 96;
+    args[1]=z_string(1000+Z_STRUCT_FIELDS-1);
+    if(!z_builtin_variable_struct_get(&c,args,2,&out)||out.v.i!=Z_STRUCT_FIELDS-1)return 97;
+    args[1]=z_string(1000+Z_STRUCT_FIELDS);
+    if(z_builtin_variable_struct_set(&c,args,3,&out)||error!=Z_ERR_VALUE)return 98;
+    error=0;args[1]=z_string(1000+128);
+    if(!z_builtin_variable_struct_remove(&c,args,2,&out))return 99;
+    args[1]=z_string(1000+Z_STRUCT_FIELDS);args[2]=z_i32(55);
+    if(!z_builtin_variable_struct_set(&c,args,3,&out)||!z_builtin_variable_struct_get(&c,args,2,&out)||out.v.i!=55)return 100;
+    puts("Native struct and mutable array builtins: 39/39 passed");return 0;
 }
