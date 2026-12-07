@@ -47,6 +47,7 @@ fn binding(name:&[u8])->Option<Builtin>{
         b"variable_struct_exists"|b"struct_exists"=>("z_builtin_variable_struct_exists",2,2),
         b"variable_struct_get"|b"struct_get"=>("z_builtin_variable_struct_get",2,2),
         b"variable_struct_set"|b"struct_set"=>("z_builtin_variable_struct_set",3,3),
+        b"variable_struct_remove"|b"struct_remove"=>("z_builtin_variable_struct_remove",2,2),
         b"is_struct"=>("z_builtin_is_struct",1,1),
         b"array_push"=>("z_builtin_array_push",2,64),
         b"array_pop"=>("z_builtin_array_pop",1,1),
@@ -198,6 +199,9 @@ pub fn resolve(form:&Form,r:&mut(impl Read+Seek),entries:&[CodeEntry],sym:&Resol
             assert!(gpu.accepts(0));
             assert!(!gpu.accepts(1));
         }
+        assert!(binding(b"variable_struct_remove").unwrap().accepts(2));
+        assert!(!binding(b"variable_struct_remove").unwrap().accepts(1));
+        assert!(!binding(b"variable_struct_remove").unwrap().accepts(3));
         assert!(binding(b"ds_map_find_value").unwrap().accepts(2));
         assert!(!binding(b"ds_map_find_value").unwrap().accepts(1));
         assert!(!binding(b"ds_map_find_value").unwrap().accepts(3));

@@ -707,6 +707,17 @@ static inline int z_builtin_variable_struct_set(ZContext *c,const ZValue *a,size
     }
     s->fields[at].value=a[2];*out=z_undefined();return 1;
 }
+static inline int z_builtin_variable_struct_remove(ZContext *c,const ZValue *a,size_t n,ZValue *out){
+    ZStruct *s;uint32_t name;
+    if(n!=2||!a)return z_fail(c,Z_ERR_CALL);
+    if(!z_struct_args(c,a,n,&s,&name))return 0;
+    size_t at=z_struct_find(s,name);
+    if(at!=SIZE_MAX){
+        memmove(&s->fields[at],&s->fields[at+1],(s->used-at-1)*sizeof s->fields[0]);
+        memset(&s->fields[--s->used],0,sizeof s->fields[0]);
+    }
+    *out=z_undefined();return 1;
+}
 static inline int z_builtin_is_struct(ZContext *c,const ZValue *a,size_t n,ZValue *out){
     if(n!=1||!a)return z_fail(c,Z_ERR_CALL);
     if(a[0].tag==Z_STRUCT&&!z_struct_get(c,a[0]))return z_fail(c,Z_ERR_VALUE);

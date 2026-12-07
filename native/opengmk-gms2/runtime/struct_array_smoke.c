@@ -49,5 +49,20 @@ int main(void){
     ZValue empty;
     if(!z_builtin_new_object(&c,NULL,0,&empty)||empty.tag!=Z_STRUCT||empty.v.str==made.v.str)return 83;
     if(z_struct_get(&c,empty)->used||z_struct_get(&c,empty)->has_constructor)return 84;
-    puts("Native struct and mutable array builtins: 23/23 passed");return 0;
+    error=0;args[0]=st;args[1]=z_string(43);args[2]=z_i32(77);
+    if(!z_builtin_variable_struct_set(&c,args,3,&out))return 85;
+    args[1]=z_string(42);
+    if(!z_builtin_variable_struct_remove(&c,args,2,&out)||out.tag!=Z_UNDEFINED)return 86;
+    if(!z_builtin_variable_struct_exists(&c,args,2,&out)||out.v.i)return 87;
+    if(!z_builtin_variable_struct_get(&c,args,2,&out)||out.tag!=Z_UNDEFINED)return 88;
+    if(!z_builtin_variable_struct_remove(&c,args,2,&out)||z_struct_get(&c,st)->used!=1)return 89;
+    args[1]=z_string(43);
+    if(!z_builtin_variable_struct_get(&c,args,2,&out)||out.v.i!=77)return 90;
+    args[1]=z_string(42);args[2]=z_i32(21);
+    if(!z_builtin_variable_struct_set(&c,args,3,&out)||z_struct_get(&c,st)->used!=2)return 91;
+    if(!z_builtin_variable_struct_get(&c,args,2,&out)||out.v.i!=21)return 92;
+    error=0;if(z_builtin_variable_struct_remove(&c,args,1,&out)||error!=Z_ERR_CALL)return 93;
+    args[0]=array;error=0;
+    if(z_builtin_variable_struct_remove(&c,args,2,&out)||error!=Z_ERR_VALUE)return 94;
+    puts("Native struct and mutable array builtins: 33/33 passed");return 0;
 }
