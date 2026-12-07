@@ -753,6 +753,7 @@ static inline int z_builtin_sprite_exists(ZContext *c,const ZValue *a,size_t n,Z
     if(n!=1||!a)return z_fail(c,Z_ERR_CALL);
     if(!c->sprite_catalog_ready)return z_fail(c,Z_ERR_SCOPE);
     if(a[0].tag==Z_ASSET)return z_fail(c,Z_ERR_VALUE);
+    if(a[0].tag==Z_I64){*out=z_bool(a[0].v.l>=0&&(uint64_t)a[0].v.l<c->sprite_count);return 1;}
     double id;
     if(!z_number(a[0],&id)||!isfinite(id)){*out=z_bool(0);return 1;}
     *out=z_bool(id>=0&&id<(double)c->sprite_count&&floor(id)==id);return 1;

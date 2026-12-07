@@ -131,9 +131,11 @@ int main(void){
     }
     ZValue sprite=z_i64(2);
     if(!z_builtin_sprite_exists(&c,&sprite,1,&v)||!v.v.i)return 76;
+    sprite=z_i64(INT64_MAX);if(!z_builtin_sprite_exists(&c,&sprite,1,&v)||v.v.i)return 79;
+    sprite=z_i64(INT64_MIN);if(!z_builtin_sprite_exists(&c,&sprite,1,&v)||v.v.i)return 80;
     sprite=(ZValue){.tag=Z_REAL,.v.d=1.5};
     if(!z_builtin_sprite_exists(&c,&sprite,1,&v)||v.v.i)return 77;
     c.sprite_catalog_ready=0;
     if(z_builtin_sprite_exists(&c,&sprite,1,&v)||e!=Z_ERR_SCOPE)return 78;
-    puts("Native startup helpers: 78/78 passed");return 0;
+    puts("Native startup helpers: 80/80 passed");return 0;
 }
