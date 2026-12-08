@@ -6,6 +6,14 @@ on:
         description: "Google Drive share link for the ZIP containing data.win"
         required: true
         type: string
+      mode:
+        description: "Startup diagnostic (ordered GLOB or legacy room-only fixture)"
+        required: true
+        default: ordered
+        type: choice
+        options:
+          - ordered
+          - room-only
 permissions:
   contents: read
 jobs:
@@ -53,22 +61,31 @@ jobs:
           set -euo pipefail
           dir="$RUNNER_TEMP/zero-first-room"
           cargo run --release --manifest-path native/opengmk-gms2/Cargo.toml --example emit_private_linked -- "$dir/data.win" "$dir/generated.c" > "$dir/report"
-          grep -E 'private GEN8 startup|private placed phase|private startup' "$dir/report" || true
+          grep -E 'private GEN8 startup|private placed phase|private startup|private global initialization coverage' "$dir/report" || true
       - name: Compile the generated original-room diagnostic
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/zero-first-room"
-          gcc -O0 -std=c11 -w -I native/opengmk-gms2/runtime "$dir/generated.c" -lm -o "$dir/first-room"
+          # Clang avoids the prolonged GCC compile observed for the monolithic diagnostic.
+          clang -O0 -std=c11 -w -I native/opengmk-gms2/runtime "$dir/generated.c" -lm -o "$dir/first-room"
           mkdir -m 700 "$dir/saves"
-      - name: Execute original first-room Create and Step diagnostics
-        continue-on-error: true
+      - name: Execute selected original startup diagnostic
+        env:
+          STARTUP_MODE: ${{ inputs.mode }}
         run: |
           set -uo pipefail
           dir="$RUNNER_TEMP/zero-first-room"
-          timeout 90s "$dir/first-room" "$dir/data.win" "$dir/saves/" 2>&1 | tee "$dir/trace"
-          status=${PIPESTATUS[0]}
-          echo "Original first-room diagnostic exit code: $status"
+          case "$STARTUP_MODE" in
+            ordered) export ZERO_GLOBAL_INIT=1 ;;
+            room-only) export ZERO_GLOBAL_INIT=0 ;;
+            *) exit 2 ;;
+          esac
+          timeout 120s stdbuf -oL -eL "$dir/first-room" "$dir/data.win" "$dir/saves/" > "$dir/trace" 2>&1
+          status=$?
+          grep -E '^Private (ordered global startup|original room startup fixture|original persistent room|original room step fixture)' "$dir/trace" || true
+          echo "Original startup diagnostic exit code: $status"
           echo "This trace is diagnostic only; it is not gameplay or APK validation."
+          exit "$status"
       - name: Publish diagnostic logs only
         if: always()
         uses: actions/upload-artifact@v4
