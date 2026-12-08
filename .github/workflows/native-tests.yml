@@ -31,6 +31,8 @@ jobs:
           "$RUNNER_TEMP/with-test"
           cc -std=c11 -Wall -Wextra -Werror time_source_smoke.c -lm -o "$RUNNER_TEMP/time-source-test"
           "$RUNNER_TEMP/time-source-test"
+          cc -std=c11 -Wall -Wextra -Werror global_init_smoke.c -lm -o "$RUNNER_TEMP/global-init-test"
+          "$RUNNER_TEMP/global-init-test"
           cc -std=c11 -Wall -Wextra -Werror activation_smoke.c -lm -o "$RUNNER_TEMP/activation-test"
           "$RUNNER_TEMP/activation-test"
           cc -std=c11 -Wall -Wextra -Werror instance_create_smoke.c -lm -o "$RUNNER_TEMP/instance-create-test"
