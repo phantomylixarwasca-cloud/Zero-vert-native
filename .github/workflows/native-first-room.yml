@@ -18,6 +18,8 @@ permissions:
   contents: read
 jobs:
   original-first-room:
+    # Never fetch original game files or publish their diagnostic artifacts in public CI.
+    if: github.event.repository.private == true
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

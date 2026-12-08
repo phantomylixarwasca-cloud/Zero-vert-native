@@ -22,3 +22,13 @@ https://github.com/UnderminersTeam/UndertaleModTool/blob/master/UndertaleModLib/
 3. Implement AOT ARM64 generation for verified subsets; dynamic GML values, methods, structs, events and built-ins still require runtime helpers.
 4. Connect renderer to the actual game resource model. Vulkan-only experimental mode must log the selected physical adapter and backend and fail rather than silently use GLES.
 5. Draw verified synthetic scene on physical Android hardware, then run imported game initialization and compare output with the existing reference. No claim of playability or speed until tested.
+
+## Local-only original startup diagnostic
+
+Public CI builds the independent compiler and runs synthetic tests on standard hosted runners. Do not enter a game-file share URL into a public workflow, and do not commit generated game code or original resources. Run the integration locally on Linux x86-64 (or WSL), using Clang and Cargo, with your own matching copy of data.win:
+
+```sh
+bash native/opengmk-gms2/tools/run-local-startup.sh /path/to/data.win ordered
+```
+
+Alternatively, extract the matching public CI compiler artifact into a separate directory and set `ZERO_COMPILER_BUNDLE=/path/to/extracted-artifact` before running the command. Cargo is then unnecessary. Use `room-only` as the second argument for the older diagnostic. The script verifies the original hash, compiles locally, creates isolated saves and logs in a private temporary directory, and propagates failure status. There are no game-data network requests or artifact uploads. This is a Linux logical startup diagnostic, not an Android APK.

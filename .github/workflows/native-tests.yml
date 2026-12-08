@@ -14,6 +14,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Check local startup script syntax
+        run: bash -n native/opengmk-gms2/tools/run-local-startup.sh
       - name: Test the bytecode compiler and constructor
         run: cargo test --manifest-path native/opengmk-gms2/Cargo.toml --lib
       - name: Verify runtime object construction
